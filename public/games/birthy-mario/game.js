@@ -1,5 +1,6 @@
 import {coopZoomForPlayers,coopView,singleCameraStep,coopCameraStep,coopSpreadFactor} from './co-op-camera.js?v=32';
 import {heroBaseScale,heroGeometryScale} from './hero-scale.js?v=32';
+import {ACTION_HERO_IDS,actionPoseSlot,actionEnemySlot,blasterVisualPose} from './action-art.js?v=33';
 import {universalBodyGesture,resetUniversal} from './universal-gestures.js?v=31';
 import {BLASTER_LEVELS,BLASTER_LENGTHS,WEAPONS,bossPhase,buildBlasterWorld,damageRobot,canFinishBlaster} from './blaster.js?v=31';
 import {matchTracks,updateTrack,motionGesture,resetGestures,inferenceDelay,physicsSteps,handSignal,handControl} from './tracking.js?v=29';
@@ -8,8 +9,9 @@ const canvas=$('#world'),ctx=canvas.getContext('2d',{alpha:false});
 const settings={level:'meadow',players:1,mode:'touch',cameraType:'pose',speed:'slow',position:'standing',tvSteering:'easy',autoRun:'on',autoFire:'on',game:'platform',tvView:'on',avatars:[16,17,12,4]};
 const palette=['#2588df','#8b5bd2','#38a751','#e35e93'];
 let touchSelection=null,touchOrder=0;const touchInputs=new Map();
-const names=['Blue explorer','Purple adventurer','Green adventurer','Pink adventurer','Nova — Star Princess','Rio — Adventure Hero','Bubbles — Jelly Buddy','Pip — Penguin','Buzz — Bee','Bolt — Beetle','Piper — Plumber','Brik — Block Plumber','Minty — Triceratops','Pebble — Stegosaurus','Milo — Plumber Hero','Sunny — Yellow Repair Hero','Milo — Straw Hat Plumber','Lina — Green Adventurer','Shell Scout — Turtle Ninja','Silk Spark — Web Hero','Amira — Royal Detective','Miko — Mongoose Buddy','Chiko — Mongoose Buddy','Bloo — Blue Puppy','Luma Beat — K-pop dancer','Sora Tempo — K-pop dancer','Kai Pulse — K-pop dancer','Atlas Spark — Armored hero','Granite Grove — Mighty guardian','Zephyr Star — Cosmic hero','Nari Nova — K-pop dancer','Frosty Puff — Snowman','Bolt Buddy — Helper robot','Night Glider — Sky detective','Beacon Shield — Sun defender','Fern Snail — Meadow buddy','Snow Puff — Ice buddy','Drummer — Holiday toy','Coral Snap — Coral crab','Ember Pebble — Lava buddy','Royal Guard — Palace knight','Tropic Stripe — Jungle chameleon','Gummy Swirl — Candy buddy','Sun Scarab — Desert beetle','Savanna Scout — Safari pup','Rover Dot — Space robot','Mooncap — Magic mushroom','Crystal Wing — Crystal bat','Tiki Toucan — Jungle bird','Candy Float — Balloon buddy','Orbit Drone — Space drone','Snow Guardian — Giant snowman','Robot Guardian — Giant robot','Bunny Buddy — Rabbit','Fox Buddy — Fox','Reindeer Buddy — Reindeer','Penguin Buddy — Penguin','Eira Frost — Ice mage','Mira Tide — Island explorer','Soleil Glow — Sun mage','Rowan Archer — Forest archer','Coral Belle — Ocean adventurer','Rosalie — Rose knight','Luna Bloom — Garden mage','Crystal Dawn — Crystal princess','Zayn Sky — Sky explorer','Leo Golden — Lion guardian','Titan Vale — Mountain hero','Robo Max — Rocket robot','Orion Solar — Sun defender','Dash Volt — Lightning racer','Corin Tideguard — Ocean protector','Jade Prism — Prism hero','Amber Sunweave — Hair magic heroine','Thread Hopper — Web hero','Rexy Thunder — T-rex buddy','Pippa Skywing — Flying dinosaur'];
+const names=['Blue explorer','Purple adventurer','Green adventurer','Pink adventurer','Nova — Star Princess','Rio — Adventure Hero','Bubbles — Jelly Buddy','Pip — Penguin','Buzz — Bee','Bolt — Beetle','Piper — Plumber','Brik — Block Plumber','Minty — Triceratops','Pebble — Stegosaurus','Milo — Plumber Hero','Sunny — Yellow Repair Hero','Milo — Straw Hat Plumber','Lina — Green Adventurer','Shell Scout — Turtle Ninja','Silk Spark — Web Hero','Amira — Royal Detective','Miko — Mongoose Buddy','Chiko — Mongoose Buddy','Bloo — Blue Puppy','Luma Beat — K-pop dancer','Sora Tempo — K-pop dancer','Kai Pulse — K-pop dancer','Atlas Spark — Armored hero','Granite Grove — Mighty guardian','Zephyr Star — Cosmic hero','Nari Nova — K-pop dancer','Frosty Puff — Snowman','Bolt Buddy — Helper robot','Night Glider — Sky detective','Beacon Shield — Sun defender','Fern Snail — Meadow buddy','Snow Puff — Ice buddy','Drummer — Holiday toy','Coral Snap — Coral crab','Ember Pebble — Lava buddy','Royal Guard — Palace knight','Tropic Stripe — Jungle chameleon','Gummy Swirl — Candy buddy','Sun Scarab — Desert beetle','Savanna Scout — Safari pup','Rover Dot — Space robot','Mooncap — Magic mushroom','Crystal Wing — Crystal bat','Tiki Toucan — Jungle bird','Candy Float — Balloon buddy','Orbit Drone — Space drone','Snow Guardian — Giant snowman','Robot Guardian — Giant robot','Bunny Buddy — Rabbit','Fox Buddy — Fox','Reindeer Buddy — Reindeer','Penguin Buddy — Penguin','Eira Frost — Ice mage','Mira Tide — Island explorer','Soleil Glow — Sun mage','Rowan Archer — Forest archer','Coral Belle — Ocean adventurer','Rosalie — Rose knight','Luna Bloom — Garden mage','Crystal Dawn — Crystal princess','Zayn Sky — Sky explorer','Leo Golden — Lion guardian','Titan Vale — Mountain hero','Robo Max — Rocket robot','Orion Solar — Sun defender','Dash Volt — Lightning racer','Corin Tideguard — Ocean protector','Jade Prism — Prism hero','Amber Sunweave — Hair magic heroine','Thread Hopper — Web hero','Rexy Thunder — T-rex buddy','Pippa Skywing — Flying dinosaur','Rook Ember — Pulse Ranger','Vela Storm — Arc Sentinel','Jett Verdant — Jungle Vanguard','Kira Nova — Solar Striker'];
 const getAvatar=i=>settings.avatars[i]??i;
+const campaignAvatars={platform:[16,17,12,4],blaster:ACTION_HERO_IDS.slice()};
 const ASSET={}; const sprites={};
 const isWinter=()=>settings.level==='winter';
 const isChristmas=()=>settings.level==='christmas';
@@ -62,7 +64,7 @@ addEventListener('resize',scheduleResize);window.visualViewport?.addEventListene
 addEventListener('orientationchange',scheduleResize);
 resize();
 if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas);
-function image(name){return new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>{ASSET[name]=i;resolve(i)};i.onerror=()=>reject(new Error('Cannot load '+name));i.src='assets/'+name+((name==='family-sprite'||['palace-landscape','jungle-landscape','candy-landscape','race-landscape','toy-cars','pop-duo','pop-tech','cosmic-giant','nari-nova','desert-landscape','safari-landscape','space-landscape','magic-landscape','world-creatures','snow-robo','night-shield','atlas-warm','world-surfaces-a','world-surfaces-b','fantasy-girls-a','fantasy-girls-b','adventure-boys-a','adventure-boys-b','extra-heroes','dino-landscape','toy-rides'].includes(name))?'.webp':'.png')})}
+function image(name){return new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>{ASSET[name]=i;resolve(i)};i.onerror=()=>reject(new Error('Cannot load '+name));i.src='assets/'+name+((name==='family-sprite'||['palace-landscape','jungle-landscape','candy-landscape','race-landscape','toy-cars','pop-duo','pop-tech','cosmic-giant','nari-nova','desert-landscape','safari-landscape','space-landscape','magic-landscape','world-creatures','snow-robo','night-shield','atlas-warm','world-surfaces-a','world-surfaces-b','fantasy-girls-a','fantasy-girls-b','adventure-boys-a','adventure-boys-b','extra-heroes','dino-landscape','toy-rides','blaster-squad-a','blaster-squad-b','blaster-robot-art','blaster-world-art','blaster-props-art'].includes(name))?'.webp':'.png')})}
 function sliceAtlas(img,rows,cols,inset=0,clean=false,whiteBackdrop=false,keepCell=false){
   const out=[];
   for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
@@ -130,16 +132,46 @@ function partyPiece(img,from,to){
  a.getContext('2d').drawImage(img,0,y,img.width,h,0,0,img.width,h);
  return sliceAtlas(a,1,1,0,false,false)[0];
 }
-const loaded=Promise.all(['terrain','creatures','powers','heroes','cake','plane','new-heroes','walk','blocks','plumber-dinos','milo-brik','sunny','family-sprite','family-duck','family-walk','winter-landscape','winter-props','winter-party','christmas-landscape','christmas-props','bird-food','hero-action','hero-palace','hero-buddies','bonus-cavern','giants','dynamic','water-landscape','fire-landscape','element-props','palace-landscape','jungle-landscape','candy-landscape','race-landscape','toy-cars','pop-duo','pop-tech','cosmic-giant','nari-nova','desert-landscape','safari-landscape','space-landscape','magic-landscape','world-creatures','snow-robo','night-shield','atlas-warm','world-surfaces-a','world-surfaces-b','fantasy-girls-a','fantasy-girls-b','adventure-boys-a','adventure-boys-b','extra-heroes','dino-landscape','toy-rides'].map(image)).then(()=>{sprites.cars=sliceAtlas(ASSET['toy-cars'],2,2,0,true);sprites.terrain=sliceAtlas(ASSET.terrain,4,4);sprites.creatures=sliceAtlas(ASSET.creatures,3,4);sprites.powers=sliceAtlas(ASSET.powers,4,4);sprites.heroes=sliceAtlas(ASSET.heroes,4,4);sprites.newHeroes=sliceAtlas(ASSET['new-heroes'],2,8);sprites.walk=sliceAtlas(ASSET.walk,4,4);sprites.blocks=sliceAtlas(ASSET.blocks,2,4,17);sprites.plumberDinos=sliceAtlas(ASSET['plumber-dinos'],4,6,0,true);sprites.miloBrik=sliceAtlas(ASSET['milo-brik'],2,8,0,true);sprites.sunny=sliceAtlas(ASSET.sunny,2,4,0,true);sprites.family=sliceAtlas(ASSET['family-sprite'],2,8,0,true,true);sprites.familyDuck=sliceAtlas(ASSET['family-duck'],2,2,0,true,true);sprites.familyWalk=sliceAtlas(ASSET['family-walk'],2,8,0,true,true);sprites.winter=sliceAtlas(ASSET['winter-props'],3,4,0,true,false);sprites.winterParty=[partyPiece(ASSET['winter-party'],0,.355),partyPiece(ASSET['winter-party'],.355,1)];sprites.christmas=sliceAtlas(ASSET['christmas-props'],3,4,0,true,false);sprites.bird=sliceAtlas(ASSET['bird-food'],2,6,0,true,false,true).slice(0,6);sprites.food=sliceAtlas(ASSET['bird-food'],2,6,0,true,false).slice(6);sprites.guestHeroes=['hero-action','hero-palace','hero-buddies'].flatMap(key=>sliceAtlas(ASSET[key],2,8,0,true,false));sprites.guestHeroes.push(...['pop-duo','pop-tech','cosmic-giant'].flatMap(key=>sliceAtlas(ASSET[key],4,4,0,true,false)));sprites.guestHeroes.push(...sliceAtlas(ASSET['nari-nova'],2,4,0,true,false));sprites.guestHeroes.push(...['snow-robo','night-shield'].flatMap(key=>sliceAtlas(ASSET[key],4,4,0,true,false)));sprites.guestHeroes.splice((27-18)*8,8,...sliceAtlas(ASSET['atlas-warm'],2,4,0,true,false));sprites.worldCreatures=sliceAtlas(ASSET['world-creatures'],4,4,0,true,false).map(mirrorCreature);sprites.giants=sliceAtlas(ASSET.giants,2,4,0,true,false);sprites.dynamic=sliceAtlas(ASSET.dynamic,2,4,0,true,false);const elements=sliceAtlas(ASSET['element-props'],4,4,0,true,false);sprites.water=[...elements.slice(0,8),sprites.dynamic[3],sprites.dynamic[0],sprites.dynamic[1],sprites.winter[11]];sprites.fire=[...elements.slice(8,16),sprites.dynamic[1],sprites.dynamic[2],sprites.dynamic[0],sprites.christmas[11]];initWorldSurfaces();showMedals();sprites.storyHeroes=['fantasy-girls-a','fantasy-girls-b','adventure-boys-a','adventure-boys-b','extra-heroes'].flatMap(key=>sliceAtlas(ASSET[key],4,4,0,true,false));sprites.rides=sliceAtlas(ASSET['toy-rides'],2,3,0,true,false);renderHeroChoices();$('#play').disabled=false;updateLobby()}).catch(e=>{$('#play').textContent='Artwork unavailable — reload';console.error(e)});
+function cropActionCell(im,row,col,rows,cols,inset=2){
+ const x0=Math.round(col*im.width/cols)+inset,y0=Math.round(row*im.height/rows)+inset,x1=Math.round((col+1)*im.width/cols)-inset,y1=Math.round((row+1)*im.height/rows)-inset;
+ const c=document.createElement('canvas');c.width=x1-x0;c.height=y1-y0;c.getContext('2d').drawImage(im,x0,y0,c.width,c.height,0,0,c.width,c.height);return c;
+}
+function initActionArt(){
+ sprites.actionHeroes=['blaster-squad-a','blaster-squad-b'].flatMap(key=>sliceAtlas(ASSET[key],4,4,1,true,false));
+ sprites.actionEnemies=sliceAtlas(ASSET['blaster-robot-art'],3,3,1,true,false);
+ sprites.actionProps=sliceAtlas(ASSET['blaster-props-art'],3,4,1,true,false);
+ const im=ASSET['blaster-world-art'];
+ sprites.actionLandscapes=[cropActionCell(im,0,0,2,2),cropActionCell(im,0,1,2,2)];
+ sprites.actionStations=[0,1].map(col=>sliceAtlas(cropActionCell(im,1,col,2,2,3),1,1,0,true,true)[0]);
+}
+const actionAnchorCache=new Map();
+function actionAnchors(im){
+ if(actionAnchorCache.has(im))return actionAnchorCache.get(im);
+ const {width:w,height:h}=im,data=im.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;
+ let n=0,sum=0;for(let y=Math.floor(h*.66);y<h*.93;y++)for(let x=0;x<w;x++)if(data[(y*w+x)*4+3]>200){sum+=x;n++;}
+ const anchor=n?sum/n:w*.5;let muzzleX=w*.75,muzzleY=h*.40,best=-Infinity;
+ for(let y=Math.floor(h*.22);y<h*.63;y++)for(let x=Math.floor(anchor);x<w;x++)if(data[(y*w+x)*4+3]>200){const score=x-Math.abs(y-h*.42)*.24;if(score>best){best=score;muzzleX=x;muzzleY=y;}}
+ const a={anchor,muzzleX,muzzleY};actionAnchorCache.set(im,a);return a;
+}
+function drawActionHero(p,av,pose,phase,hh){
+ const im=avatarSprite(av,pose,Math.floor(phase*2)),a=actionAnchors(im),factor=hh/im.height;
+ // The lower body defines the anchor, avoiding a horizontal jump when the
+ // rifle extends out of the sprite during shooting.
+ const bob=pose==='run'?-.018*hh*Math.abs(Math.sin(phase*Math.PI*2)):0;
+ sprite(im,-a.anchor*factor,-hh+bob,im.width*factor,hh);
+ p.weaponGrip={face:p.face||1,x:(a.muzzleX-a.anchor)*factor,y:-hh+a.muzzleY*factor+bob};
+}
+const loaded=Promise.all(['terrain','creatures','powers','heroes','cake','plane','new-heroes','walk','blocks','plumber-dinos','milo-brik','sunny','family-sprite','family-duck','family-walk','winter-landscape','winter-props','winter-party','christmas-landscape','christmas-props','bird-food','hero-action','hero-palace','hero-buddies','bonus-cavern','giants','dynamic','water-landscape','fire-landscape','element-props','palace-landscape','jungle-landscape','candy-landscape','race-landscape','toy-cars','pop-duo','pop-tech','cosmic-giant','nari-nova','desert-landscape','safari-landscape','space-landscape','magic-landscape','world-creatures','snow-robo','night-shield','atlas-warm','world-surfaces-a','world-surfaces-b','fantasy-girls-a','fantasy-girls-b','adventure-boys-a','adventure-boys-b','extra-heroes','dino-landscape','toy-rides','blaster-squad-a','blaster-squad-b','blaster-robot-art','blaster-world-art','blaster-props-art'].map(image)).then(()=>{sprites.cars=sliceAtlas(ASSET['toy-cars'],2,2,0,true);sprites.terrain=sliceAtlas(ASSET.terrain,4,4);sprites.creatures=sliceAtlas(ASSET.creatures,3,4);sprites.powers=sliceAtlas(ASSET.powers,4,4);sprites.heroes=sliceAtlas(ASSET.heroes,4,4);sprites.newHeroes=sliceAtlas(ASSET['new-heroes'],2,8);sprites.walk=sliceAtlas(ASSET.walk,4,4);sprites.blocks=sliceAtlas(ASSET.blocks,2,4,17);sprites.plumberDinos=sliceAtlas(ASSET['plumber-dinos'],4,6,0,true);sprites.miloBrik=sliceAtlas(ASSET['milo-brik'],2,8,0,true);sprites.sunny=sliceAtlas(ASSET.sunny,2,4,0,true);sprites.family=sliceAtlas(ASSET['family-sprite'],2,8,0,true,true);sprites.familyDuck=sliceAtlas(ASSET['family-duck'],2,2,0,true,true);sprites.familyWalk=sliceAtlas(ASSET['family-walk'],2,8,0,true,true);sprites.winter=sliceAtlas(ASSET['winter-props'],3,4,0,true,false);sprites.winterParty=[partyPiece(ASSET['winter-party'],0,.355),partyPiece(ASSET['winter-party'],.355,1)];sprites.christmas=sliceAtlas(ASSET['christmas-props'],3,4,0,true,false);sprites.bird=sliceAtlas(ASSET['bird-food'],2,6,0,true,false,true).slice(0,6);sprites.food=sliceAtlas(ASSET['bird-food'],2,6,0,true,false).slice(6);sprites.guestHeroes=['hero-action','hero-palace','hero-buddies'].flatMap(key=>sliceAtlas(ASSET[key],2,8,0,true,false));sprites.guestHeroes.push(...['pop-duo','pop-tech','cosmic-giant'].flatMap(key=>sliceAtlas(ASSET[key],4,4,0,true,false)));sprites.guestHeroes.push(...sliceAtlas(ASSET['nari-nova'],2,4,0,true,false));sprites.guestHeroes.push(...['snow-robo','night-shield'].flatMap(key=>sliceAtlas(ASSET[key],4,4,0,true,false)));sprites.guestHeroes.splice((27-18)*8,8,...sliceAtlas(ASSET['atlas-warm'],2,4,0,true,false));sprites.worldCreatures=sliceAtlas(ASSET['world-creatures'],4,4,0,true,false).map(mirrorCreature);sprites.giants=sliceAtlas(ASSET.giants,2,4,0,true,false);sprites.dynamic=sliceAtlas(ASSET.dynamic,2,4,0,true,false);const elements=sliceAtlas(ASSET['element-props'],4,4,0,true,false);sprites.water=[...elements.slice(0,8),sprites.dynamic[3],sprites.dynamic[0],sprites.dynamic[1],sprites.winter[11]];sprites.fire=[...elements.slice(8,16),sprites.dynamic[1],sprites.dynamic[2],sprites.dynamic[0],sprites.christmas[11]];initWorldSurfaces();showMedals();sprites.storyHeroes=['fantasy-girls-a','fantasy-girls-b','adventure-boys-a','adventure-boys-b','extra-heroes'].flatMap(key=>sliceAtlas(ASSET[key],4,4,0,true,false));sprites.rides=sliceAtlas(ASSET['toy-rides'],2,3,0,true,false);initActionArt();renderHeroChoices();$('#play').disabled=false;updateLobby()}).catch(e=>{$('#play').textContent='Artwork unavailable — reload';console.error(e)});
 $('#play').disabled=true;$('#play').textContent='Loading…';loaded.then(()=>{if(sprites.heroes)updateLobby()});
 function say(s,ms=2300){clearTimeout(noticeTO);$('#notice').textContent=s;$('#notice').classList.remove('hidden');noticeTO=setTimeout(()=>$('#notice').classList.add('hidden'),ms)}
 function sound(freq=650,dur=.1,type='sine'){if(muted)return;try{audio ||=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.setValueAtTime(freq,audio.currentTime);o.frequency.exponentialRampToValueAtTime(freq*1.3,audio.currentTime+dur);g.gain.setValueAtTime(.035,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+dur);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur)}catch{}}
 function sprite(im,x,y,w,h,alpha=1){if(!im)return;ctx.globalAlpha=alpha;ctx.drawImage(im,x,y,w,h);ctx.globalAlpha=1}
 function sized(im,x,y,h,alpha=1){if(!im)return;const w=h*im.width/im.height;sprite(im,x-w/2,y-h,w,h,alpha)}
 function rand(seed){let s=seed>>>0;return ()=>((s=(Math.imul(s,1664525)+1013904223)>>>0)/4294967296)}
-function avatarSprite(id,kind='idle',frame=0){if(id>=57){const off=(id-57)*4;return sprites.storyHeroes[off+(kind==='run'?1+frame%2:kind==='idle'?0:3)]||sprites.storyHeroes[off]}if(id>=53)return sprites.dynamic[id-53];if(id>=51)return sprites.giants[(id-51)*4+(kind==='kick'?2:kind==='run'?frame%2:0)];if(id>=35)return sprites.worldCreatures[id-35];if(id>=18){const off=(id-18)*8;return sprites.guestHeroes[off+(kind==='run'?1+frame%4:kind==='jump'||kind==='win'?5:kind==='fall'?5:kind==='kick'?7:0)]||sprites.guestHeroes[off]}if((id===16||id===17)&&kind==='run'&&sprites.familyWalk)return sprites.familyWalk[(id-16)*8+frame%8];if(id===16||id===17){const off=(id-16)*8;return sprites.family[off+(kind==='run'?[1,2,3,2][frame%4]:kind==='jump'?4:kind==='fall'?5:kind==='kick'?6:kind==='win'?7:0)]}if(id===15)return sprites.sunny[kind==='run'?[1,2,3,2][frame%4]:kind==='jump'?4:kind==='fall'?5:kind==='kick'?6:kind==='win'?7:0];if(id===14||id===11){const offset=id===14?0:8;return sprites.miloBrik[offset+(kind==='run'?[1,2,3,2][frame%4]:kind==='jump'?4:kind==='fall'?5:kind==='kick'?6:kind==='win'?7:0)]}if(kind==='kick')kind='fall';if(id>=10){const offset=(id-10)*6;return sprites.plumberDinos[offset+(kind==='run'?[1,2,3,2][frame%4]:kind==='jump'?4:kind==='fall'?5:0)]}if(id>=6){return sprites.creatures[id===6?(kind==='jump'||kind==='fall'?2:kind==='run'?frame%2:kind==='win'?3:0):id===7?9:id===8?8:4]}if(id>=4){const off=(id-4)*8;return sprites.newHeroes[off+(kind==='run'?1+frame%4:kind==='jump'?5:kind==='fall'?6:kind==='win'?7:0)]}return kind==='run'?sprites.walk[id*4+frame%4]:sprites.heroes[id*4+(kind==='jump'||kind==='fall'?2:kind==='win'?3:0)]}
+function avatarSprite(id,kind='idle',frame=0){if(id>=77){return sprites.actionHeroes[actionPoseSlot(id,kind,frame)]||sprites.actionHeroes[(id-77)*8]}if(id>=57){const off=(id-57)*4;return sprites.storyHeroes[off+(kind==='run'?1+frame%2:kind==='idle'?0:3)]||sprites.storyHeroes[off]}if(id>=53)return sprites.dynamic[id-53];if(id>=51)return sprites.giants[(id-51)*4+(kind==='kick'?2:kind==='run'?frame%2:0)];if(id>=35)return sprites.worldCreatures[id-35];if(id>=18){const off=(id-18)*8;return sprites.guestHeroes[off+(kind==='run'?1+frame%4:kind==='jump'||kind==='win'?5:kind==='fall'?5:kind==='kick'?7:0)]||sprites.guestHeroes[off]}if((id===16||id===17)&&kind==='run'&&sprites.familyWalk)return sprites.familyWalk[(id-16)*8+frame%8];if(id===16||id===17){const off=(id-16)*8;return sprites.family[off+(kind==='run'?[1,2,3,2][frame%4]:kind==='jump'?4:kind==='fall'?5:kind==='kick'?6:kind==='win'?7:0)]}if(id===15)return sprites.sunny[kind==='run'?[1,2,3,2][frame%4]:kind==='jump'?4:kind==='fall'?5:kind==='kick'?6:kind==='win'?7:0];if(id===14||id===11){const offset=id===14?0:8;return sprites.miloBrik[offset+(kind==='run'?[1,2,3,2][frame%4]:kind==='jump'?4:kind==='fall'?5:kind==='kick'?6:kind==='win'?7:0)]}if(kind==='kick')kind='fall';if(id>=10){const offset=(id-10)*6;return sprites.plumberDinos[offset+(kind==='run'?[1,2,3,2][frame%4]:kind==='jump'?4:kind==='fall'?5:0)]}if(id>=6){return sprites.creatures[id===6?(kind==='jump'||kind==='fall'?2:kind==='run'?frame%2:kind==='win'?3:0):id===7?9:id===8?8:4]}if(id>=4){const off=(id-4)*8;return sprites.newHeroes[off+(kind==='run'?1+frame%4:kind==='jump'?5:kind==='fall'?6:kind==='win'?7:0)]}return kind==='run'?sprites.walk[id*4+frame%4]:sprites.heroes[id*4+(kind==='jump'||kind==='fall'?2:kind==='win'?3:0)]}
 // Crouch artwork is a different pose, never a vertically squeezed standing sprite.
 function crouchSprite(id,deep){
+ if(id>=77)return avatarSprite(id,'crouch');
  if(id>=35)return avatarSprite(id);
  if(id>=18)return deep?sprites.guestHeroes[(id-18)*8+6]:avatarSprite(id);
  if(id===16||id===17)return sprites.familyDuck[(id-16)*2+(deep?0:1)];
@@ -147,6 +179,7 @@ function crouchSprite(id,deep){
  return avatarSprite(id,deep?'fall':'run',0);
 }
 function crouchHeight(id,amount){
+ if(id>=77)return .72;
  if(id>=18)return amount>=.6?.73:1;
  if(id===16||id===17)return amount>=.6?.70:amount>=.18?.86:1;
  if(id===6)return amount>=.6?.72:1;
@@ -261,6 +294,7 @@ function closeLobbyModal(id,restore=true){
  if(restore&&lobbyFocus?.isConnected)lobbyFocus.focus();lobbyFocus=null;
 }
 const rosterGroups=[
+ ['Action squad',[77,78,79,80]],
  ['Fantasy girls',[57,58,59,60,61,62,63,64,73]],
  ['Adventure boys',[65,66,67,68]],
  ['Superheroes',[69,70,71,72,74,27,28,29,33,34,18,19]],
@@ -270,7 +304,7 @@ const rosterGroups=[
  ['World creatures',Array.from({length:16},(_,id)=>35+id).concat([53,54,55,56])],
  ['Classic adventurers',Array.from({length:24},(_,id)=>id).filter(id=>![12,13,18,19].includes(id))]
 ];
-const rosterTabs=['New heroes','Fantasy girls','Adventure boys','Superheroes','Dinosaurs','K-pop stars','Snowman & robot','World creatures','Classic adventurers','All'];
+const rosterTabs=['Action squad','New heroes','Fantasy girls','Adventure boys','Superheroes','Dinosaurs','K-pop stars','Snowman & robot','World creatures','Classic adventurers','All'];
 let rosterFilter='New heroes';
 function renderRoster(){
  const i=editedHero;
@@ -284,7 +318,7 @@ function renderRoster(){
  $('#heroRoster').scrollTop=0;
 }
 function showRoster(i){
- if(!sprites.heroes)return;editedHero=i;$('#heroModalTitle').textContent='Choose Player '+(i+1);rosterFilter='New heroes';renderRoster();openLobbyModal('heroModal');
+ if(!sprites.heroes)return;editedHero=i;$('#heroModalTitle').textContent='Choose Player '+(i+1);rosterFilter=isBlaster()?'Action squad':'New heroes';renderRoster();openLobbyModal('heroModal');
 }
 $('#rosterTabs').addEventListener('click',e=>{const b=e.target.closest('[data-roster-filter]');if(b){rosterFilter=b.dataset.rosterFilter;renderRoster();$('#rosterTabs [aria-pressed="true"]')?.focus({preventScroll:true});}});
 $('#heroPicks').addEventListener('click',e=>{const b=e.target.closest('[data-edit-hero]');if(b)showRoster(Number(b.dataset.editHero))});
@@ -857,7 +891,11 @@ function heroAbility(id){
   ['Amber Sunweave Hair Lash','#ffba62','hair',{range:500,magnet:7,shield:5}],
   ['Thread Hopper Web Sling','#c5f4ff','web',{freeze:true,volley:3,pierce:4,wings:7}],
   ['Rexy Dino Thunder Chomp','#ffbd77','roar',{radius:350,shield:5}],
-  ['Pippa Skywing Wing Gust','#90e8ec','wind',{range:470,wings:12}]
+  ['Pippa Skywing Wing Gust','#90e8ec','wind',{range:470,wings:12}],
+  ['Rook Ember Plasma Surge','#ffac61','beam',{range:710,shield:4}],
+  ['Vela Storm Arc Cyclone','#ad9bff','electric',{range:630,freeze:true,haste:5}],
+  ['Jett Verdant Wild Pulse','#b8ff72','stomp',{radius:375,shield:8}],
+  ['Kira Nova Solar Flare','#ff805e','solar',{range:720,haste:7}]
  ].map(([name,color,style,extra])=>{
   const type={
    bolt:{speed:755,shotSize:22,pierce:3},leaf:{speed:600,shotSize:25,pierce:2},heart:{speed:615,shotSize:26,pierce:3},
@@ -1288,7 +1326,7 @@ function drawHero(p){
  const hh=153*viewScale*heroGeometryScale(p)*(crouching?crouchHeight(av,p.duckAmount):1);
  const walking=!air&&!crouching&&!kicking&&!paused&&!autoHold&&p.walkMoving&&Math.abs(p.vx)>3;
  const phase=p.walkPhase??.25;
- const pose=state==='finished'?'win':(casting||isBlaster()&&p.fireUntil>gameTime)&&!crouching?'kick':kicking?(activeKick?'kick':'idle'):air?(p.vy<0?'jump':'fall'):walking?'run':'idle';
+ const pose=av>=77?blasterVisualPose({finished:state==='finished',crouching,air,casting:casting||kicking,walking,firing:isBlaster()&&p.fireUntil>gameTime}):state==='finished'?'win':(casting||isBlaster()&&p.fireUntil>gameTime)&&!crouching?'kick':kicking?(activeKick?'kick':'idle'):air?(p.vy<0?'jump':'fall'):walking?'run':'idle';
  const im=crouching?crouchSprite(av,p.duckAmount>=.6):avatarSprite(av,pose,Math.floor(phase*(av>=16?8:4)));
  const buddy=(av>=6&&av<10)||(av>=35&&av<57);const bob=!walking||!buddy?0:-Math.abs(Math.sin(phase*Math.PI*2))*3;
  ctx.globalAlpha=.22;ctx.fillStyle=isSnow()?'#537b99':'#28562b';ctx.beginPath();ctx.ellipse(xx,p.landed?p.y+3:Math.min(ground,p.y+30),hh*.28*(air?.65:1),8,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
@@ -1299,7 +1337,7 @@ function drawHero(p){
   const driverHeight=hh*.66,driver=avatarSprite(av,crouching?'fall':'idle');sized(driver,-cw*.08,-ch*.37,driverHeight);
   sprite(car,-cw/2,-ch,cw,ch);
   if(walking){ctx.fillStyle='#fff1b5';ctx.globalAlpha=.5;for(let j=0;j<3;j++)ctx.fillRect(-cw*.66-j*14,-ch*.22+j*5,12,3);ctx.globalAlpha=1}
- }else if(walking&&!buddy&&!casting)drawGait(av,phase,hh);else sized(im,0,0,hh);if(activeKick){ctx.strokeStyle='rgba(255,243,175,.85)';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(hh*.28,-hh*.3);ctx.quadraticCurveTo(hh*.65,-hh*.32,hh*.82,-hh*.12);ctx.stroke()}ctx.restore();
+ }else if(av>=77)drawActionHero(p,av,pose,phase,hh);else if(walking&&!buddy&&!casting)drawGait(av,phase,hh);else sized(im,0,0,hh);if(activeKick){ctx.strokeStyle='rgba(255,243,175,.85)';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(hh*.28,-hh*.3);ctx.quadraticCurveTo(hh*.65,-hh*.32,hh*.82,-hh*.12);ctx.stroke()}ctx.restore();
  if(p.starPower>0){sized(sprites.powers[3],xx-hh*.47,p.y-hh*.63,36,.9)}if(p.grow>0){ctx.globalAlpha=.72;sized(sprites.powers[14],xx+hh*.4,p.y-hh*.62,27);ctx.globalAlpha=1}if(p.shield>0){ctx.strokeStyle='#a5f4ff';ctx.lineWidth=4;ctx.fillStyle='#6ae6ff28';ctx.beginPath();ctx.ellipse(xx,p.y-hh*.47,hh*.47,hh*.59,0,0,Math.PI*2);ctx.fill();ctx.stroke()}
  if(isWater()&&air){ctx.strokeStyle='#d3faffb0';ctx.lineWidth=2;for(let i=0;i<4;i++){const t=(gameTime*.7+i*.25)%1;ctx.globalAlpha=1-t;ctx.beginPath();ctx.arc(xx-p.face*(26+t*65),p.y-hh*.4-t*60,4+t*5,0,Math.PI*2);ctx.stroke()}ctx.globalAlpha=1}
  if(p.freeze>0||p.heroCharge>0||p.haste>0){const color=p.freeze>0?'#9be8ff':p.heroCharge>0?heroAbility(av).color:'#ffac60';ctx.strokeStyle=color;ctx.globalAlpha=.65;ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(xx,p.y-hh*.48,hh*.53,hh*.59,0,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1}
@@ -1384,6 +1422,7 @@ function render(){
   for(const o of objects)if(['tree','portal','exitPortal'].includes(o.type))drawObj(o);
   for(const o of objects)if(['platform','cloud','spring','block','kickbrick','bridge','flag'].includes(o.type))drawObj(o);
   for(const o of objects)if(['coin','star','power','gift','food','snowpower','enemy','animal','magic','ride','pet','capsule'].includes(o.type))drawObj(o);
+  if(isBlaster()&&worldEnd-cameraX<drawW+300)sized(sprites.actionEnemies[8],worldEnd-cameraX,ground+4,205);
   if(!isBlaster()&&!tunnelActive&&worldEnd-cameraX<drawW+300){sized(isSnow()?sprites.winterParty[1]:ASSET.cake,worldEnd-cameraX,ground+6,240);sized(isSnow()?themedSprites()[7]:sprites.powers[10],worldEnd-cameraX+210,ground+4,160)}
   if(state==='menu'){sized(avatarSprite(getAvatar(0)),drawW*.105,ground,145*heroBaseScale(getAvatar(0)));if(settings.players>1)sized(avatarSprite(getAvatar(1)),drawW*.24,ground,145*heroBaseScale(getAvatar(1)));sized(isSnow()?sprites.winterParty[1]:ASSET.cake,drawW*.87,ground,165)}else for(const p of [...players].reverse())drawHero(p);
   if(isBlaster())drawBlasterShots();
@@ -1422,14 +1461,23 @@ function tickTutorial(dt){
  if(label!==tutorialLabel){tutorialLabel=label;$('#gestureTutorial .gesture-count').textContent=label;}
  if(tutorialRemaining===0){$('#gestureTutorial').classList.add('hidden');for(const s of slots)if(s.universal){s.universal.armed.jump=false;s.universal.armed.special=false;s.universal.armed.pause=false;}clearManualInput();sound(650,.12,'triangle');}
 }
+const weaponThumbnails=new Map();
+let blasterHudKey='';
+function weaponThumbnail(id){
+ if(!weaponThumbnails.has(id)){const im=sprites.actionProps[id],c=document.createElement('canvas');c.width=64;c.height=40;const ratio=Math.min(62/im.width,38/im.height);c.getContext('2d').drawImage(im,(64-im.width*ratio)/2,(40-im.height*ratio)/2,im.width*ratio,im.height*ratio);weaponThumbnails.set(id,c.toDataURL('image/png'));}
+ return weaponThumbnails.get(id);
+}
 function refreshBlasterHUD(){
- $('#blasterHud').innerHTML=players.map(p=>'<div style="--p:'+palette[p.id]+'"><b>P'+(p.id+1)+'</b> <span class="hp">'+('♥'.repeat(p.health))+'</span> <small>'+p.lives+' lives · '+WEAPONS[p.weapon].name+' · ⚡ '+p.heroCharge+'</small></div>').join('');
+ const key=players.map(p=>[p.id,p.health,p.lives,p.weapon,p.heroCharge].join(':')).join('|');
+ if(key===blasterHudKey)return;blasterHudKey=key;
+ $('#blasterHud').innerHTML=players.map(p=>'<div style="--p:'+palette[p.id]+'"><b>P'+(p.id+1)+'</b> <span class="hp">'+('♥'.repeat(p.health))+'</span> <small>'+p.lives+' lives · <img class="weapon-icon" src="'+weaponThumbnail(p.weapon)+'" alt=""> '+WEAPONS[p.weapon].name+' · ⚡ '+p.heroCharge+'</small></div>').join('');
 }
 function shootArcade(i,direction){
  const p=players[i];if(!p||state!=='playing'||paused||autoHold||tutorialRemaining>0)return false;
  const w=WEAPONS[p.weapon];if(gameTime-p.shotAt<w.rate)return false;
  const face=direction||p.face||1;p.face=face;p.shotAt=gameTime;p.fireUntil=gameTime+.13;
- for(const a of w.spread)arcadeShots.push({x:p.x+face*43*heroGeometryScale(p),y:p.y-(p.duck?38:70)*heroGeometryScale(p),vx:face*w.speed,vy:w.speed*a,r:w.radius,life:1.2,color:w.color,damage:w.damage,owner:i,pierce:w.pierce,homing:w.homing,hit:new Set()});
+ const hs=heroGeometryScale(p),grip=p.avatar>=77&&p.weaponGrip?.face===face?p.weaponGrip:null;
+ for(const a of w.spread)arcadeShots.push({x:p.x+face*(grip?.x??43*hs),y:p.y+(grip?.y??-(p.duck?38:70)*hs),vx:face*w.speed,vy:w.speed*a,r:w.radius,life:1.2,color:w.color,damage:w.damage,owner:i,pierce:w.pierce,homing:w.homing,hit:new Set()});
  if(arcadeShots.length>180)arcadeShots.splice(0,arcadeShots.length-180);
  sound(p.weapon===4?170:330+p.weapon*75,.055,'triangle');return true;
 }
@@ -1498,39 +1546,55 @@ function updateBlaster(dt){
  if(gameTime-blasterHudAt>.2){blasterHudAt=gameTime;refreshBlasterHUD();}
 }
 function blasterBackground(){
- const ice=settings.level==='fortress',bg=ASSET[ice?'winter-landscape':'jungle-landscape'];
- ctx.fillStyle=ice?'#b7e4ee':'#3c8b70';ctx.fillRect(0,0,drawW,drawH);
- if(bg){const h=drawGround,w=Math.max(drawW*.8,h*bg.width/bg.height),shift=-(cameraX*.16%w);for(let x=shift-w,j=0;x<drawW;x+=w,j++){ctx.save();ctx.translate(x,0);if(j%2){ctx.translate(w,0);ctx.scale(-1,1);}ctx.drawImage(bg,0,0,w+1,h);ctx.restore();}}
- const baseY=drawGround;for(let i=Math.floor(cameraX*.52/960)-1;i*960-cameraX*.52<drawW+960;i++){const x=i*960-cameraX*.52;
-  if(i%2!==0)continue;
-  const metal=ctx.createLinearGradient(x,0,x+310,0);metal.addColorStop(0,ice?'#3c6387':'#315d50');metal.addColorStop(.5,ice?'#7999b4':'#6b8c6a');metal.addColorStop(1,ice?'#426483':'#33564c');
-  ctx.fillStyle=metal;ctx.beginPath();ctx.moveTo(x,baseY);ctx.lineTo(x,baseY-153);ctx.lineTo(x+49,baseY-188);ctx.lineTo(x+262,baseY-188);ctx.lineTo(x+310,baseY-153);ctx.lineTo(x+310,baseY);ctx.closePath();ctx.fill();
-  for(const [tx,ht] of [[22,245],[238,227]]){ctx.fillStyle=ice?'#475d7b':'#284f48';ctx.fillRect(x+tx,baseY-ht,52,ht);ctx.fillStyle=ice?'#c3ecf5':'#97bc9a';ctx.fillRect(x+tx-4,baseY-ht-5,60,9);ctx.fillStyle=ice?'#8df6ff':'#e8e59c';ctx.fillRect(x+tx+10,baseY-ht+22,32,8);}
-  ctx.fillStyle=ice?'#a6b9cb':'#b8c6a3';ctx.fillRect(x+82,baseY-187,148,7);
-  ctx.fillStyle='#1b354d';ctx.beginPath();ctx.roundRect(x+108,baseY-126,91,126,10);ctx.fill();ctx.strokeStyle=ice?'#72e3ff':'#d4e59a';ctx.lineWidth=4;ctx.strokeRect(x+116,baseY-117,75,112);ctx.fillStyle=ice?'#7fddf1':'#dceab3';for(let j=0;j<3;j++){ctx.fillRect(x+7+j*30,baseY-142,18,8);ctx.fillRect(x+214+j*30,baseY-142,18,8);}
-  ctx.strokeStyle='#e2f6ff55';ctx.lineWidth=2;for(let j=0;j<4;j++){ctx.beginPath();ctx.moveTo(x,baseY-43-j*35);ctx.lineTo(x+310,baseY-43-j*35);ctx.stroke();}
+ const ice=settings.level==='fortress',bg=sprites.actionLandscapes?.[ice?1:0]||ASSET[ice?'winter-landscape':'jungle-landscape'];
+ ctx.fillStyle=ice?'#789bb8':'#32644d';ctx.fillRect(0,0,drawW,drawH);
+ if(bg){const h=drawGround,w=Math.max(drawW*.88,h*bg.width/bg.height),shift=-(cameraX*.16%w);for(let x=shift-w,j=0;x<drawW;x+=w,j++){ctx.save();ctx.translate(x,0);if(j%2){ctx.translate(w,0);ctx.scale(-1,1);}ctx.drawImage(bg,0,0,w+1,h);ctx.restore();}}
+ const baseY=drawGround,station=sprites.actionStations?.[ice?1:0];
+ // Dimensionally rendered outposts on a separate parallax layer.
+ if(station)for(let i=Math.floor(cameraX*.48/1600)-1;i*1600-cameraX*.48<drawW+1600;i++){
+  const x=480+i*1600-cameraX*.48;
+  sized(station,x,baseY+5,Math.min(270,drawGround*.43));
  }
- const g=ctx.createLinearGradient(0,baseY,0,drawH);g.addColorStop(0,ice?'#b7eaf8':'#587b62');g.addColorStop(1,ice?'#3b6687':'#253e3e');ctx.fillStyle=g;ctx.fillRect(0,baseY,drawW,drawH-baseY);ctx.fillStyle=ice?'#e6faff':'#a4d2a1';ctx.fillRect(0,baseY,drawW,8);
- const step=95;for(let x=-cameraX%step-step;x<drawW;x+=step){ctx.fillStyle=ice?'#7cb1cd':'#376256';ctx.fillRect(x,baseY+12,step-5,19);ctx.fillStyle='#17374545';ctx.fillRect(x+8,baseY+42,step-21,4);}
+ const g=ctx.createLinearGradient(0,baseY,0,drawH);g.addColorStop(0,ice?'#91c4d9':'#49675c');g.addColorStop(1,ice?'#29465e':'#1e3a34');ctx.fillStyle=g;ctx.fillRect(0,baseY,drawW,drawH-baseY);
+ const tile=sprites.actionProps?.[ice?9:8];
+ if(tile){const tileW=Math.max(190,Math.min(340,(drawH-baseY)*tile.width/tile.height));for(let x=Math.floor(cameraX/tileW)*tileW-cameraX;x<drawW;x+=tileW)sprite(tile,x,baseY,tileW+2,drawH-baseY);}
+ ctx.fillStyle=ice?'#d3f6ff':'#a6c29b';ctx.fillRect(0,baseY,drawW,5);
 }
 function drawBlasterObject(o,x){
  const ice=settings.level==='fortress';
- if(o.type==='platform'||o.type==='kickbrick'){const w=o.w,h=o.type==='platform'?42:o.h,left=x-w/2;ctx.fillStyle=ice?'#315c7c':'#325954';ctx.fillRect(left,o.y,w,h);ctx.fillStyle=ice?'#d4f7ff':'#b1d5a8';ctx.fillRect(left,o.y,w,8);ctx.strokeStyle='#152c4266';ctx.lineWidth=3;for(let j=15;j<w;j+=40){ctx.beginPath();ctx.moveTo(left+j,o.y+10);ctx.lineTo(left+j-10,o.y+h);ctx.stroke();}return true;}
- if(o.type==='capsule'){const colors={weapon:'#ffe377',health:'#ff9eaf',shield:'#64d5ff',life:'#a5ffab',power:'#d8a7ff'},icons={weapon:'↑',health:'♥',shield:'⬡',life:'+',power:'⚡'},y=o.y+Math.sin(gameTime*3+o.x)*6;ctx.save();ctx.translate(x,y);ctx.fillStyle=colors[o.kind];ctx.shadowBlur=16;ctx.shadowColor=colors[o.kind];ctx.beginPath();ctx.roundRect(-24,-24,48,48,14);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#18334a';ctx.font='bold 28px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(icons[o.kind],0,0);ctx.restore();return true;}
+ if(o.type==='platform'||o.type==='kickbrick'){
+  const art=sprites.actionProps?.[(o.type==='platform'?8:10)+(ice?1:0)],h=o.type==='platform'?56:o.h;
+  if(art)sprite(art,x-o.w/2,o.y,o.w,h);
+  else{ctx.fillStyle=ice?'#315c7c':'#325954';ctx.fillRect(x-o.w/2,o.y,o.w,h);}
+  return true;
+ }
+ if(o.type==='capsule'){
+  const y=o.y+Math.sin(gameTime*3+o.x)*6,colors={weapon:'#ffe377',health:'#ff9eaf',shield:'#64d5ff',life:'#a5ffab',power:'#d8a7ff'},icons={weapon:'↑',health:'♥',shield:'⬡',life:'+',power:'⚡'};
+  const nearest=players.reduce((best,p)=>!best||Math.abs(p.x-o.x)<Math.abs(best.x-o.x)?p:best,null);
+  const prop=o.kind==='weapon'?sprites.actionProps?.[((nearest?.weapon??0)+1)%WEAPONS.length]:o.kind==='health'?sprites.actionProps?.[6]:o.kind==='shield'?sprites.actionProps?.[7]:null;
+  ctx.save();ctx.translate(x,y);const glow=ctx.createRadialGradient(0,0,5,0,0,38);glow.addColorStop(0,colors[o.kind]);glow.addColorStop(1,'transparent');ctx.fillStyle=glow;ctx.beginPath();ctx.arc(0,0,38,0,Math.PI*2);ctx.fill();
+  if(prop)sized(prop,0,21,43);else{ctx.fillStyle='#fff';ctx.font='bold 29px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(icons[o.kind],0,0);}
+  ctx.restore();return true;
+ }
  if(!o.robotKind)return false;if(o.hit)return true;
- const boss=o.robotKind==='boss',drone=o.robotKind==='drone',h=boss?175:drone?64:80,w=boss?142:drone?80:66;
- ctx.save();ctx.translate(x,o.y-h/2);ctx.scale(o.face||1,1);
- if(!drone){ctx.fillStyle='#203a51';for(const k of [-1,1]){ctx.beginPath();ctx.roundRect(k*w*.30-15,h*.25+Math.sin(gameTime*6+k)*3,30,h*.25,7);ctx.fill();}}
- else{ctx.fillStyle='#bfd9ea';ctx.fillRect(-w*.8,-5,w*1.6,7);}
- const g=ctx.createLinearGradient(-w/2,-h/2,w/2,h/2);g.addColorStop(0,ice?'#e2f7ff':'#f6d795');g.addColorStop(.5,ice?'#5c8fbf':'#ab755a');g.addColorStop(1,'#24405b');ctx.fillStyle=g;ctx.strokeStyle='#20374f';ctx.lineWidth=4;ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h*.78,boss?22:14);ctx.fill();ctx.stroke();
- ctx.fillStyle='#183248';ctx.beginPath();ctx.roundRect(-w*.35,-h*.36,w*.7,h*.23,8);ctx.fill();ctx.fillStyle=o.windup?'#ff805f':ice?'#7af4ff':'#a5ff9e';ctx.fillRect(-w*.22,-h*.30,w*.16,h*.075);ctx.fillRect(w*.05,-h*.30,w*.16,h*.075);
- ctx.fillStyle='#36516d';ctx.beginPath();ctx.roundRect(w*.24,-h*.07,w*.56,h*.20,8);ctx.fill();ctx.fillStyle='#ffce79';ctx.fillRect(w*.75,-h*.045,w*.09,h*.14);
- if(boss){ctx.fillStyle='#243c54';ctx.fillRect(-w*.59,-h*.70,w*1.18,10);ctx.fillStyle='#6bf8d4';ctx.fillRect(-w*.59,-h*.70,w*1.18*o.hp/o.maxHp,10);}
- ctx.restore();return true;
+ const boss=o.robotKind==='boss',drone=o.robotKind==='drone',h=boss?185:drone?74:86,art=sprites.actionEnemies?.[actionEnemySlot(o.robotKind,ice)];
+ const bob=drone?Math.sin(gameTime*2.5+o.x)*3:o.robotKind==='rover'?Math.sin(gameTime*8+o.x)*2:0;
+ ctx.save();ctx.translate(x,o.y+bob);ctx.scale(-(o.face||-1),1);
+ if(art)sized(art,0,0,h,o.frozenUntil>gameTime?.8:1);
+ if(o.windup){const c=ice?'#79deff':'#ffb564';ctx.fillStyle=c;ctx.globalAlpha=.7+.25*Math.sin(gameTime*17);ctx.beginPath();ctx.arc(-h*.36,-h*.52,7+Math.sin(gameTime*12)*3,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;}
+ ctx.restore();
+ if(boss){const width=130,by=o.y-h-15;ctx.fillStyle='#243c54';ctx.fillRect(x-width/2,by,width,9);ctx.fillStyle='#6bf8d4';ctx.fillRect(x-width/2,by,width*o.hp/o.maxHp,9);}
+ return true;
 }
 function drawBlasterShots(){
- for(const p of players){const face=p.face||1,hs=heroGeometryScale(p),xx=p.x-cameraX+(p.displayOffset||0)+face*29*hs,y0=p.y-(p.duck?38:70)*hs;ctx.save();ctx.translate(xx,y0);ctx.scale(face*hs,hs);ctx.fillStyle='#24425d';ctx.beginPath();ctx.roundRect(0,-8,35,15,5);ctx.fill();ctx.fillStyle=WEAPONS[p.weapon].color;ctx.fillRect(8,-5,18,5);ctx.fillRect(31,-5,9,10);ctx.restore();if(p.fireUntil>gameTime){const x=p.x-cameraX+(p.displayOffset||0)+(p.face||1)*66*hs,y=p.y-(p.duck?38:70)*hs;ctx.fillStyle=WEAPONS[p.weapon].color;ctx.beginPath();ctx.arc(x,y,15,0,Math.PI*2);ctx.fill();}}
- for(const b of [...arcadeShots,...enemyShots]){const x=b.x-cameraX;if(x<-65||x>drawW+65)continue;ctx.strokeStyle=b.color;ctx.fillStyle=b.color;ctx.lineWidth=b.r*.8;ctx.beginPath();ctx.moveTo(x-b.vx*.034,b.y-b.vy*.034);ctx.lineTo(x,b.y);ctx.stroke();ctx.beginPath();ctx.arc(x,b.y,b.r,0,Math.PI*2);ctx.fill();}
+ for(const p of players){
+  const face=p.face||1,hs=heroGeometryScale(p),w=WEAPONS[p.weapon],grip=p.avatar>=77&&p.weaponGrip?.face===face?p.weaponGrip:null;
+  const x=p.x-cameraX+(p.displayOffset||0)+face*(grip?.x??43*hs),y=p.y+(grip?.y??-(p.duck?38:70)*hs);
+  // The squad has integrated weapons. Legacy heroes cast from glowing
+  // hands rather than carrying a poorly aligned floating rectangular gun.
+  if(p.fireUntil>gameTime){ctx.save();ctx.translate(x,y);ctx.scale(face,1);const flare=ctx.createRadialGradient(0,0,1,0,0,19);flare.addColorStop(0,'#fff');flare.addColorStop(.28,w.color);flare.addColorStop(1,'transparent');ctx.fillStyle=flare;ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);ctx.fill();ctx.fillStyle=w.color;ctx.beginPath();ctx.moveTo(-4,-8);ctx.lineTo(24,0);ctx.lineTo(-4,8);ctx.closePath();ctx.fill();ctx.restore();}
+ }
+ for(const b of [...arcadeShots,...enemyShots]){const x=b.x-cameraX;if(x<-65||x>drawW+65)continue;ctx.save();ctx.strokeStyle=b.color;ctx.fillStyle=b.color;ctx.lineCap='round';ctx.lineWidth=b.r*.9;ctx.globalAlpha=.48;ctx.beginPath();ctx.moveTo(x-b.vx*.045,b.y-b.vy*.045);ctx.lineTo(x,b.y);ctx.stroke();ctx.globalAlpha=1;ctx.lineWidth=b.r*.38;ctx.strokeStyle='#fff5d9';ctx.beginPath();ctx.moveTo(x-b.vx*.019,b.y-b.vy*.019);ctx.lineTo(x,b.y);ctx.stroke();ctx.beginPath();ctx.arc(x,b.y,b.r*.72,0,Math.PI*2);ctx.fill();ctx.restore();}
 }
 function startGame(){closeLobbyModal('heroModal',false);closeLobbyModal('settingsModal',false);closeLobbyModal('tvModal',false);clearTimeout(nextLevelTimer);reset();state='playing';paused=false;if(handsMode()&&slots[0]){slots[0].armed=false;slots[0].shape='neutral';slots[0].candidate=null;slots[0].frames=0;}syncTVView();keepAwake();document.body.classList.toggle('touchPlaying',settings.mode==='touch');for(const slot of slots)if(settings.mode==='camera'&&motionMode==='pose'&&slot.landmarks){resetGestures(slot,{y:slot.y,size:slot.size,l:slot.landmarks},performance.now());slot.controlReady=true;slot.resumeFrames=2;}$('#menu').classList.add('hidden');$('#hud').classList.remove('hidden');$('#touch').classList.toggle('hidden',settings.mode!=='touch');$('#trackingToggle').classList.toggle('hidden',settings.mode!=='camera'||motionMode==='off');closeDialog();beginGestureTutorial();for(const slot of slots)resetUniversal(slot);if(settings.mode==='camera'&&motionReady&&motionMode!=='off'){lastFrameAt=performance.now();scheduleInference(0);}say(settings.mode==='camera'?cameraInstructions():settings.mode==='keyboard'?'Arrow keys + Space • A/D/W, J/L/U, N/M/P':isWater()?'Swim up with JUMP / SWIM · kick for powers':settings.autoRun==='on'?'Auto-run on · steer left or right · time your jumps':'Move, jump or kick the bricks!');sound(510,.17)}
 function returnMenu(){clearTimeout(nextLevelTimer);tutorialRemaining=0;$('#gestureTutorial').classList.add('hidden');$('#blasterHud').classList.add('hidden');closeLobbyModal('heroModal',false);closeLobbyModal('settingsModal',false);closeLobbyModal('tvModal',false);clearTouchInputs();document.body.classList.remove('touchPlaying');state='menu';cameraZoom=1;releaseAwake();syncTVView();paused=false;objects=[];players=[];snowballs=[];bursts=[];surfaceSnapshot=null;tunnelActive=false;levelPhase='meadow';worldEnd=levelLengths[settings.level];cameraX=0;elapsed=0;stopCamera();renderHeroChoices();closeDialog();$('#hud').classList.add('hidden');$('#trackingToggle').classList.add('hidden');$('#touch').classList.add('hidden');$('#menu').classList.remove('hidden');$('#notice').classList.add('hidden')}
@@ -1551,7 +1615,7 @@ function finish(){
 
 function syncAutoRun(){document.querySelectorAll('[data-group="autoRun"] button').forEach(b=>{b.classList.toggle('selected',b.dataset.value===settings.autoRun);b.setAttribute('aria-pressed',String(b.dataset.value===settings.autoRun))});updateLobby()}
 function selectLevel(level){
- if(!(level in levelNames))return;settings.level=level;settings.game=isBlaster()?'blaster':'platform';syncGameCards();worldEnd=levelLengths[level];applyTheme();
+ if(!(level in levelNames))return;const previous=settings.game;settings.level=level;settings.game=isBlaster()?'blaster':'platform';if(previous!==settings.game){campaignAvatars[previous]=settings.avatars.slice();settings.avatars=campaignAvatars[settings.game].slice();renderHeroChoices();}syncGameCards();worldEnd=levelLengths[level];applyTheme();
  for(const b of document.querySelectorAll('[data-group="level"] button')){b.classList.toggle('selected',b.dataset.value===level);b.setAttribute('aria-pressed',String(b.dataset.value===level))}updateLobby()
 }
 for(const panel of document.querySelectorAll('[data-group]'))panel.addEventListener('click',e=>{const b=e.target.closest('button[data-value]');if(!b)return;panel.querySelectorAll('button').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-pressed',String(x===b))});const k=panel.dataset.group;if(k==='mode'){setControlMode(b.dataset.value);return;}if(k==='game'){selectLevel(b.dataset.value==='blaster'?'assault':'meadow');return;}settings[k]=k==='players'?Number(b.dataset.value):b.dataset.value;if(k==='players')renderHeroChoices();if(k==='level')selectLevel(b.dataset.value);if(k==='autoRun')syncAutoRun();updateLobby();});
