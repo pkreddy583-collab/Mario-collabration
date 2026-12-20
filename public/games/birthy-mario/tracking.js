@@ -568,24 +568,40 @@ export function handSignal(l,aspect=1){
   return cos(a,b)>.32&&cos(b,c)>.32&&dist(0,t)>dist(0,p)+size*.15;
  };
  const f=[[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]].map(a=>extended(...a));
- const v=f[0]&&f[1]&&!f[2]&&!f[3]&&dist(8,12)>size*.25;
+ const n=f.filter(Boolean).length;
+ const v=f[0]&&f[1]&&!f[2]&&!f[3]&&dist(8,12)>size*.14;
  const pinch=dist(4,8)<size*.24&&(f[1]||f[2]||f[3]);
- const fist=!f.some(Boolean)&&!pinch;
- return {x:1-(l[0].x+l[5].x+l[9].x+l[13].x+l[17].x)/5,y:(l[0].y+l[9].y)/2,shape:v?'jump':pinch?'kick':fist?'duck':'neutral'};
+ // Strict thumb-only test to avoid changing the user's reliable closed-fist
+ // duck. A thumbs-up projects clearly above the folded knuckles, outside
+ // the index-finger base, and has an extended tip.
+ const thumbHigh=l[4].y<Math.min(l[5].y,l[6].y,l[9].y)-size*.10;
+ const thumbOnly=n===0&&thumbHigh&&dist(2,4)>size*.43&&dist(4,5)>size*.50;
+ const fist=n===0&&!pinch&&!thumbOnly;
+ const shape=thumbOnly?'reverse':fist?'duck':pinch?'kick':v?'jump':n===3?'leap':n===4?'forward':'neutral';
+ return {x:1-(l[0].x+l[5].x+l[9].x+l[13].x+l[17].x)/5,y:(l[0].y+l[9].y)/2,shape};
 }
 export function handControl(s,signal,now){
- if(!signal){s.direction=0;s.shape='neutral';s.candidate=null;s.frames=0;s.armed=false;return {direction:0,walkStrength:0,duck:false,jump:false,kick:false};}
- // Frame center is neutral, with hysteresis to avoid accidental movement.
- const dx=signal.x-.5,prev=s.direction||0;
- s.direction=dx>.12?1:dx<-.12?-1:Math.abs(dx)<.07?0:prev;
+ if(!signal){s.direction=0;s.shape='neutral';s.candidate=null;s.frames=0;s.armed=false;s.travelUntil=0;s.actionDirection=0;return {direction:0,walkStrength:0,duck:false,jump:false,leap:false,kick:false};}
+ // Finger shape, not where the hand is held, controls horizontal motion.
+ // Require two matching samples; holding V/three fingers never repeats a jump.
  if(s.candidate===signal.shape)s.frames=(s.frames||0)+1;else{s.candidate=signal.shape;s.frames=1}
- let jump=false,kick=false;
+ let jump=false,leap=false,kick=false;
  if(s.frames>=2){
-  if(signal.shape==='neutral')s.armed=true;
-  if(s.armed&&s.shape!==signal.shape&&now-(s.lastAction??-Infinity)>380){
-   if(signal.shape==='jump'||signal.shape==='kick'){jump=signal.shape==='jump';kick=signal.shape==='kick';s.armed=false;s.lastAction=now;}
+  const previous=s.shape||'neutral';
+  if(['neutral','forward','reverse','duck'].includes(signal.shape))s.armed=true;
+  if(s.armed&&previous!==signal.shape&&now-(s.lastAction??-Infinity)>380){
+   if(['jump','leap','kick'].includes(signal.shape)){
+    jump=signal.shape==='jump';leap=signal.shape==='leap';kick=signal.shape==='kick';
+    s.actionDirection=leap?(s.direction||s.lastTravel||1):s.direction||0;
+    s.travelUntil=now+(leap?1300:jump?850:0);
+    s.armed=false;s.lastAction=now;
+   }
   }
   s.shape=signal.shape;
+  if(s.shape==='forward'){s.direction=1;s.lastTravel=1}
+  else if(s.shape==='reverse'){s.direction=-1;s.lastTravel=-1}
+  else if(['jump','leap'].includes(s.shape)&&now<(s.travelUntil||0))s.direction=s.actionDirection||0;
+  else s.direction=0;
  }
- return {direction:s.shape==='duck'?0:s.direction,walkStrength:s.direction?1:0,duck:s.shape==='duck',jump,kick};
+ return {direction:s.direction||0,walkStrength:s.direction?(s.shape==='leap'?1.25:1):0,duck:s.shape==='duck',jump,leap,kick};
 }

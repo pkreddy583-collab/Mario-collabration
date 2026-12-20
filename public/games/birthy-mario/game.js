@@ -1,4 +1,4 @@
-import {matchTracks,updateTrack,motionGesture,resetGestures,inferenceDelay,physicsSteps,handSignal,handControl} from './tracking.js?v=18';
+import {matchTracks,updateTrack,motionGesture,resetGestures,inferenceDelay,physicsSteps,handSignal,handControl} from './tracking.js?v=19';
 const $=s=>document.querySelector(s);
 const canvas=$('#world'),ctx=canvas.getContext('2d',{alpha:false});
 const settings={level:'meadow',players:2,mode:'touch',cameraType:'pose',speed:'slow',position:'standing',autoRun:'off',tvView:'on',avatars:[16,17,12,4]};
@@ -152,12 +152,12 @@ function renderHeroChoices(){
  }).join('');
 }
 const handsMode=()=>settings.mode==='camera'&&settings.cameraType==='hands';
-const cameraInstructions=()=>handsMode()?'Open palm, slide left/right · V jumps · fist ducks · pinch kicks':settings.position==='standing'?'Walk in place · jump · lift knee to kick · duck':'Lean to move · raise a hand to jump · dip to duck';
+const cameraInstructions=()=>handsMode()?'✋ Forward · 👍 Back · ✌ Small jump · 3 fingers leap · ✊ Duck':settings.position==='standing'?'Walk in place · jump · lift knee to kick · duck':'Lean to move · raise a hand to jump · dip to duck';
 function setControlMode(choice){
  settings.mode=choice==='hands'||choice==='camera'?'camera':choice;
  settings.cameraType=choice==='hands'?'hands':'pose';
  settings.tvView=choice==='camera'?'on':'off';
- if(choice==='hands')settings.players=1;
+ if(choice==='hands'){settings.players=1;settings.autoRun='off';}
  syncModeChoices();renderHeroChoices();updateLobby();
 }
 function syncModeChoices(){
@@ -168,8 +168,9 @@ function syncModeChoices(){
 function updateLobby(){
  const summary=$('#lobbySummary'),play=$('#play');
  syncTVView();syncModeChoices();
+ if($('.auto-row'))$('.auto-row').classList.toggle('hidden',handsMode());
  if(summary)summary.textContent=settings.players+(settings.players===1?' player':' players')+' · '+(handsMode()?'Phone hands':settings.mode==='camera'?(settings.position==='standing'?'TV body':'TV couch'):'Touch')+(settings.autoRun==='on'?' · Auto-run':'');
- if($('#modeHelp'))$('#modeHelp').textContent=handsMode()?'Show an open palm. Move it left/right; make a V to jump.':settings.mode==='camera'?'Stand back so the camera sees all players.':'Use on-screen buttons.';
+ if($('#modeHelp'))$('#modeHelp').textContent=handsMode()?'✋ Forward · 👍 Back · ✌ Small jump · 3 fingers leap · ✊ Duck · ☝ Stop':settings.mode==='camera'?'Stand back so the camera sees all players.':'Use on-screen buttons.';
  if(play&&sprites.heroes&&!play.disabled)play.textContent='Play '+levelNames[settings.level];
 }
 function syncTVView(){
@@ -532,13 +533,13 @@ function renderTouch(){
  }
  touchRoot.append(deck);for(const p of players)refreshPowerControls(p);
 }
-function launch(p,assist=false){if(isWater()){p.vy=-475;p.landed=false;p.coyote=0;p.jumpAt=gameTime;p.jumpBuffer=0;sound(560,.12,'sine');return}p.vy=-(p.wings>0?910:p.grow>0?835:assist?650:790);p.landed=false;p.coyote=0;p.jumpAt=gameTime;p.jumpBuffer=0;if(!assist)sound(435+.05*p.id,0.14,'triangle')}
-function jump(i,assist=false){
+function launch(p,assist=false,kind='normal'){if(isWater()){p.vy=kind==='leap'?-560:kind==='small'?-410:-475;p.landed=false;p.coyote=0;p.jumpAt=gameTime;p.jumpBuffer=0;sound(560,.12,'sine');return}p.vy=-(kind==='leap'?Math.max(960,p.wings>0?1010:0):kind==='small'?650:p.wings>0?910:p.grow>0?835:assist?650:790);p.landed=false;p.coyote=0;p.jumpAt=gameTime;p.jumpBuffer=0;if(!assist)sound(435+.05*p.id,0.14,'triangle')}
+function jump(i,assist=false,kind='normal'){
  if(state!=='playing'||paused||autoHold)return;
  const p=players[i];if(!p||p.duck||p.duckInput||gameTime<p.duckUntil||p.kickTimer>0)return;
- if(isWater()&&gameTime-p.jumpAt>=.24){launch(p,assist);return}
- if((p.landed||p.coyote>0)&&gameTime-p.jumpAt>=.23)launch(p,assist);
- else if(!assist)p.jumpBuffer=.19;
+ if(isWater()&&gameTime-p.jumpAt>=.24){launch(p,assist,kind);return}
+ if((p.landed||p.coyote>0)&&gameTime-p.jumpAt>=.23)launch(p,assist,kind);
+ else if(!assist){p.jumpBuffer=.19;p.bufferedJumpKind=kind;}
 }
 function springBounce(p,o){
  if(p.springLock===o&&p.vy>=0)return false;
@@ -720,7 +721,7 @@ function update(dt){
   const freshMotion=settings.mode==='camera'&&motionMode!=='off'&&!p.trackingMissing&&motionAge<=freshnessMs;
   // All modes are input-driven. Never substitute a default movement direction.
   let dir=p.inputDir??(freshMotion?p.cameraDir:0);
-  if(dir)p.autoDir=Math.sign(dir);else if(settings.autoRun==='on'&&(settings.mode!=='camera'||(freshMotion&&!p.trackingMissing)))dir=p.autoDir||1;
+  if(dir)p.autoDir=Math.sign(dir);else if(!handsMode()&&settings.autoRun==='on'&&(settings.mode!=='camera'||(freshMotion&&!p.trackingMissing)))dir=p.autoDir||1;
   p.blockReason='';
   if(settings.mode==='camera'&&p.inputDir===null){
    if(p.trackingMissing)p.blockReason='missing';
@@ -733,7 +734,7 @@ function update(dt){
   if(p.duck||p.kickTimer>0){dir=0;p.jumpBuffer=0;p.blockReason=p.duck?'duck':'kick';}
   if(dir>0&&p.x-minX>spreadLimit&&activeCamPlayers.includes(p)){dir=0;p.blockReason='spread';}
   if(dir<0&&maxX-p.x>spreadLimit&&activeCamPlayers.includes(p)){dir=0;p.blockReason='spread';}
-  const motionFactor=standCam&&motionMode!=='off'&&p.inputDir===null?Math.max(settings.autoRun==='on'?.8:0,p.cameraSpeed):1;
+  const motionFactor=(standCam||handsMode())&&motionMode!=='off'&&p.inputDir===null?Math.max(settings.autoRun==='on'?.8:0,p.cameraSpeed):1;
   const target=(p.stun>0?0:dir)*speed*motionFactor*(boostTimer>0?1.19:1)*(p.haste>0?1.25:1)*(isWater()?.85:1);
   if(p.stun>0)p.blockReason='stun';
   p.vx=target===0?0:lerp(Math.sign(p.vx)===Math.sign(target)?p.vx:0,target,1-Math.exp(-dt*14));
@@ -757,7 +758,7 @@ function update(dt){
    if((o.type==='block'||o.type==='kickbrick')&&p.vy<0&&prevY-head>=o.y+o.h-7&&p.y-head<=o.y+o.h){p.y=o.y+o.h+head;p.vy=65;hitBlock(o,p)}
    if(!o.taken&&p.vy>=0&&prevY<=o.y+12&&p.y>=o.y&&o.y<surface){surface=o.y;landingSpring=o.type==='spring'?o:null}
   }
-  if(p.y>=surface){p.y=surface;p.vy=0;p.landed=true;if(landingSpring&&p.springLock!==landingSpring)springBounce(p,landingSpring);else if(!p.duck&&p.kickTimer===0&&p.jumpBuffer>0&&gameTime-p.jumpAt>=.23)launch(p)}
+  if(p.y>=surface){p.y=surface;p.vy=0;p.landed=true;if(landingSpring&&p.springLock!==landingSpring)springBounce(p,landingSpring);else if(!p.duck&&p.kickTimer===0&&p.jumpBuffer>0&&gameTime-p.jumpAt>=.23)launch(p,false,p.bufferedJumpKind||'normal')}
   p.freeze=Math.max(0,p.freeze-dt);p.haste=Math.max(0,p.haste-dt);p.starPower=Math.max(0,p.starPower-dt);p.shield=Math.max(0,p.shield-dt);p.magnet=Math.max(0,p.magnet-dt);p.wings=Math.max(0,p.wings-dt);p.stun=Math.max(0,p.stun-dt);
   if(p.landed&&Math.abs(p.vx)>70&&Math.random()<dt*5)confetti.push({x:p.x-p.face*35,y:p.y-6,vx:-p.face*45,vy:-30,life:.35,color:isSnow()?'#f5fdff':'#f6efcf',size:6,dust:true});
   for(const o of objects){if(o.taken||Math.abs(o.x-p.x)>200)continue;
@@ -928,7 +929,7 @@ function closeDialog(){$('#overlay').classList.remove('cameraDock');$('#overlay'
 function startGame(){closeLobbyModal('heroModal',false);closeLobbyModal('settingsModal',false);closeLobbyModal('tvModal',false);reset();state='playing';paused=false;if(handsMode()&&slots[0]){slots[0].armed=false;slots[0].shape='neutral';slots[0].candidate=null;slots[0].frames=0;}syncTVView();keepAwake();document.body.classList.toggle('touchPlaying',settings.mode==='touch');for(const slot of slots)if(settings.mode==='camera'&&motionMode==='pose'&&slot.landmarks){resetGestures(slot,{y:slot.y,size:slot.size,l:slot.landmarks},performance.now());slot.controlReady=true;slot.resumeFrames=2;}$('#menu').classList.add('hidden');$('#hud').classList.remove('hidden');$('#touch').classList.toggle('hidden',settings.mode!=='touch');$('#trackingToggle').classList.toggle('hidden',settings.mode!=='camera'||motionMode==='off');closeDialog();if(settings.mode==='camera'&&motionReady&&motionMode!=='off'){lastFrameAt=performance.now();scheduleInference(0);}say(settings.mode==='camera'?cameraInstructions():settings.mode==='keyboard'?'Arrow keys + Space • A/D/W, J/L/U, N/M/P':isWater()?'Swim up with JUMP / SWIM · kick for powers':settings.autoRun==='on'?'Auto-run on · steer left or right · time your jumps':'Move, jump or kick the bricks!');sound(510,.17)}
 function returnMenu(){closeLobbyModal('heroModal',false);closeLobbyModal('settingsModal',false);closeLobbyModal('tvModal',false);clearTouchInputs();document.body.classList.remove('touchPlaying');state='menu';releaseAwake();syncTVView();paused=false;objects=[];players=[];snowballs=[];bursts=[];surfaceSnapshot=null;tunnelActive=false;levelPhase='meadow';worldEnd=levelLengths[settings.level];cameraX=0;elapsed=0;stopCamera();renderHeroChoices();closeDialog();$('#hud').classList.add('hidden');$('#trackingToggle').classList.add('hidden');$('#touch').classList.add('hidden');$('#menu').classList.remove('hidden');$('#notice').classList.add('hidden')}
 function clearManualInput(){clearTouchInputs();for(const p of players){p.inputDir=null;p.duckInput=false;p.duckUntil=-Infinity;p.duck=false;p.duckAmount=0;p.duckScale=1;p.kickTimer=0;p.jumpBuffer=0;p.vx=0;p.cameraDir=0;p.cameraSpeed=0;p.cameraDuck=false;p.motionAt=-Infinity}}
-function pauseGame(){if(state!=='playing')return;clearManualInput();paused=true;dialog('<h2>Taking a break?</h2><p>Your stars are safe.</p><div id="pauseHeroPicks" class="heroChoices">'+heroPickMarkup()+'</div><button id="pauseAuto" class="secondary">Auto-run: '+(settings.autoRun==='on'?'On':'Off')+'</button><button id="pauseTV" class="secondary">TV view: '+(settings.tvView==='on'?'On':'Off')+'</button><button id="pauseSound" class="secondary">Sound: '+(muted?'Off':'On')+'</button><button id="resume" class="primary">Keep playing</button><button id="restart" class="secondary">Restart</button><button id="home" class="secondary">Menu</button>');bindHeroChoices($('#pauseHeroPicks'));$('#resume').onclick=()=>{paused=false;if(handsMode()&&slots[0]){slots[0].armed=false;slots[0].candidate=null;slots[0].frames=0;}closeDialog();if(settings.mode==='camera'&&motionReady&&motionMode!=='off'){lastFrameAt=performance.now();scheduleInference(0);}};$('#pauseAuto').onclick=()=>{settings.autoRun=settings.autoRun==='on'?'off':'on';$('#pauseAuto').textContent='Auto-run: '+(settings.autoRun==='on'?'On':'Off');syncAutoRun()};$('#pauseSound').onclick=toggleSound;$('#pauseTV').onclick=()=>{settings.tvView=settings.tvView==='on'?'off':'on';syncTVView();if(settings.tvView==='on')keepAwake();else releaseAwake()};$('#restart').onclick=startGame;$('#home').onclick=returnMenu}
+function pauseGame(){if(state!=='playing')return;clearManualInput();paused=true;dialog('<h2>Taking a break?</h2><p>Your stars are safe.</p><div id="pauseHeroPicks" class="heroChoices">'+heroPickMarkup()+'</div><button id="pauseAuto" class="secondary">Auto-run: '+(settings.autoRun==='on'?'On':'Off')+'</button><button id="pauseTV" class="secondary">TV view: '+(settings.tvView==='on'?'On':'Off')+'</button><button id="pauseSound" class="secondary">Sound: '+(muted?'Off':'On')+'</button><button id="resume" class="primary">Keep playing</button><button id="restart" class="secondary">Restart</button><button id="home" class="secondary">Menu</button>');bindHeroChoices($('#pauseHeroPicks'));$('#resume').onclick=()=>{paused=false;if(handsMode()&&slots[0]){slots[0].armed=false;slots[0].candidate=null;slots[0].frames=0;}closeDialog();if(settings.mode==='camera'&&motionReady&&motionMode!=='off'){lastFrameAt=performance.now();scheduleInference(0);}};if(handsMode())$('#pauseAuto').classList.add('hidden');$('#pauseAuto').onclick=()=>{settings.autoRun=settings.autoRun==='on'?'off':'on';$('#pauseAuto').textContent='Auto-run: '+(settings.autoRun==='on'?'On':'Off');syncAutoRun()};$('#pauseSound').onclick=toggleSound;$('#pauseTV').onclick=()=>{settings.tvView=settings.tvView==='on'?'off':'on';syncTVView();if(settings.tvView==='on')keepAwake();else releaseAwake()};$('#restart').onclick=startGame;$('#home').onclick=returnMenu}
 function finish(){clearTouchInputs();document.body.classList.remove('touchPlaying');state='finished';paused=true;releaseAwake();syncTVView();stopCamera();$('#touch').classList.add('hidden');sound(700,.4,'triangle');setTimeout(()=>sound(920,.4,'triangle'),150);dialog('<img class="cake-preview" alt="Aarav birthday cake" src="'+(isSnow()?sprites.winterParty[1].toDataURL('image/png'):'assets/cake.png')+'"><h2>Happy Birthday Aarav!</h2><p>Great teamwork! You collected <b>'+score+' stars</b>.</p><button id="again" class="primary">Play another level</button><button id="finishHome" class="secondary">Main menu</button>');$('#again').onclick=()=>{selectLevel(themes[(themes.indexOf(settings.level)+1)%themes.length]);returnMenu()};$('#finishHome').onclick=returnMenu}
 function syncAutoRun(){document.querySelectorAll('[data-group="autoRun"] button').forEach(b=>{b.classList.toggle('selected',b.dataset.value===settings.autoRun);b.setAttribute('aria-pressed',String(b.dataset.value===settings.autoRun))});updateLobby()}
 function selectLevel(level){
@@ -1105,7 +1106,7 @@ function cameraLabels(){
  if($('#trackingToggle')){$('#trackingToggle').textContent=count+'/'+settings.players;$('#trackingToggle').setAttribute('aria-label','Tracking: '+count+' of '+settings.players+'. Show or hide camera preview');}
  if($('#cameraLabel')){
   const g=slots[0]?.lastGesture,shape=slots[0]?.shape;
-  const action=!count?'Show palm':shape==='jump'?'V · Jump':shape==='kick'?'Pinch · Kick':g?.duck?'Fist · Duck':g?.direction<0?'Left':g?.direction>0?'Right':'Ready';
+  const action=!count?'Show palm':shape==='jump'?'V · Small jump':shape==='leap'?'3 · Leap':shape==='kick'?'Pinch · Kick':g?.duck?'Fist · Duck':g?.direction<0?'Thumb · Back':g?.direction>0?'Palm · Forward':'Stop';
   $('#cameraLabel').textContent=handsMode()?(count?'Hand ✓ · '+action:action):count+'/'+settings.players+' players tracked';
  }
  if($('#cameraBox')?.classList.contains('hidden')||$('#cameraBox')?.classList.contains('previewParked'))return;
@@ -1174,7 +1175,7 @@ function detectHand(now){
    $('#setupGuide').textContent=s.controlReady?'Hand found!':'Recognising hand…';$('#statusDots i')?.classList.toggle('on',s.controlReady);
    cameraLabels();beginCameraWhenReady();return;
  }
- if(p&&s.controlReady){p.trackingMissing=false;p.cameraDir=gesture.direction;p.cameraSpeed=gesture.walkStrength;p.cameraDuck=gesture.duck;p.motionAt=performance.now();if(gesture.jump)jump(0);if(gesture.kick)kick(0);}
+ if(p&&s.controlReady){p.trackingMissing=false;p.cameraDir=gesture.direction;p.cameraSpeed=gesture.walkStrength;p.cameraDuck=gesture.duck;p.motionAt=performance.now();if(gesture.jump||gesture.leap){if(!p.duckInput&&gameTime>=p.duckUntil)p.duck=false;jump(0,false,gesture.leap?'leap':'small')}if(gesture.kick)kick(0);}
  cameraLabels();
 }
 function detectPose(now){
