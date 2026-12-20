@@ -1,0 +1,48 @@
+{
+  "bundle": "turtle-rooftops-concept-master",
+  "description": "Complete reusable transparent 2.5D game asset bundle matching concept master image_058efa7b.png plus extracted poses from image_1c435bd4.jpeg and pagoda roofs from image_0891161d.jpeg.",
+  "background": "/assets/turtle_bundle/sunset_sky_bg.jpg",
+  "heroes": {
+    "gold": "/assets/turtle_bundle/hero_turtle_gold.png",
+    "purple": "/assets/turtle_bundle/hero_turtle_purple.png",
+    "extractedPoses": [
+      "/assets/turtle_bundle/turtle_brown_ready.png",
+      "/assets/turtle_bundle/turtle_brown_uppercut.png",
+      "/assets/turtle_bundle/turtle_orange_gloves.png",
+      "/assets/turtle_bundle/turtle_orange_idle.png",
+      "/assets/turtle_bundle/turtle_red_crouch.png",
+      "/assets/turtle_bundle/turtle_red_gloves.png",
+      "/assets/turtle_bundle/turtle_red_idle.png",
+      "/assets/turtle_bundle/turtle_red_leap.png",
+      "/assets/turtle_bundle/turtle_red_ponytail.png",
+      "/assets/turtle_bundle/turtle_red_power.png",
+      "/assets/turtle_bundle/turtle_red_ready.png",
+      "/assets/turtle_bundle/turtle_white_cheer.png",
+      "/assets/turtle_bundle/turtle_white_guard.png",
+      "/assets/turtle_bundle/turtle_white_punch.png",
+      "/assets/turtle_bundle/turtle_white_stance.png"
+    ]
+  },
+  "roofs": [
+    "/assets/turtle_bundle/roof_bamboo.png",
+    "/assets/turtle_bundle/roof_jade_gold.png",
+    "/assets/turtle_bundle/roof_slate.png",
+    "/assets/turtle_bundle/roof_terracotta.png",
+    "/assets/turtle_bundle/roof_timber.png"
+  ],
+  "platform": "/assets/turtle_bundle/stone_platform_tile.png",
+  "enemies": {
+    "miniRobot": "/assets/turtle_bundle/mini_robot.png"
+  },
+  "props": {
+    "lantern": "/assets/turtle_bundle/paper_lantern.png",
+    "wisteria": "/assets/turtle_bundle/wisteria_ivy.png"
+  },
+  "collectibles": {
+    "star": "/assets/turtle_bundle/golden_star.png"
+  },
+  "ui": {
+    "heart": "/assets/turtle_bundle/glossy_heart.png",
+    "star": "/assets/turtle_bundle/golden_star.png"
+  }
+}

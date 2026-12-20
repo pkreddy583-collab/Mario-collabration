@@ -1,0 +1,420 @@
+{
+  "title": "Aarav's 4th Birthday Adventure",
+  "version": "1.0.0",
+  "sprites": {
+    "star_coin": {
+      "file": "/assets/aarav_bday/star_coin.png",
+      "group": "items",
+      "w": 251,
+      "h": 257
+    },
+    "heart": {
+      "file": "/assets/aarav_bday/heart.png",
+      "group": "items",
+      "w": 258,
+      "h": 224
+    },
+    "bubble_shield": {
+      "file": "/assets/aarav_bday/bubble_shield.png",
+      "group": "items",
+      "w": 254,
+      "h": 255
+    },
+    "lightning_coin": {
+      "file": "/assets/aarav_bday/lightning_coin.png",
+      "group": "items",
+      "w": 253,
+      "h": 255
+    },
+    "wing_shoe": {
+      "file": "/assets/aarav_bday/wing_shoe.png",
+      "group": "items",
+      "w": 266,
+      "h": 219
+    },
+    "magnet": {
+      "file": "/assets/aarav_bday/magnet.png",
+      "group": "items",
+      "w": 226,
+      "h": 223
+    },
+    "spring_pad": {
+      "file": "/assets/aarav_bday/spring_pad.png",
+      "group": "items",
+      "w": 233,
+      "h": 248
+    },
+    "rainbow_portal": {
+      "file": "/assets/aarav_bday/rainbow_portal.png",
+      "group": "items",
+      "w": 268,
+      "h": 268
+    },
+    "gift_red": {
+      "file": "/assets/aarav_bday/gift_red.png",
+      "group": "items",
+      "w": 238,
+      "h": 255
+    },
+    "gift_teal": {
+      "file": "/assets/aarav_bday/gift_teal.png",
+      "group": "items",
+      "w": 238,
+      "h": 240
+    },
+    "balloons": {
+      "file": "/assets/aarav_bday/balloons.png",
+      "group": "items",
+      "w": 246,
+      "h": 274
+    },
+    "pennant_banner": {
+      "file": "/assets/aarav_bday/pennant_banner.png",
+      "group": "items",
+      "w": 323,
+      "h": 217
+    },
+    "birthday_cake": {
+      "file": "/assets/aarav_bday/birthday_cake.png",
+      "group": "items",
+      "w": 312,
+      "h": 298
+    },
+    "candle": {
+      "file": "/assets/aarav_bday/candle.png",
+      "group": "items",
+      "w": 72,
+      "h": 276
+    },
+    "sparkle_cluster": {
+      "file": "/assets/aarav_bday/sparkle_cluster.png",
+      "group": "items",
+      "w": 204,
+      "h": 219
+    },
+    "star_flag": {
+      "file": "/assets/aarav_bday/star_flag.png",
+      "group": "items",
+      "w": 269,
+      "h": 288
+    },
+    "ground_block": {
+      "file": "/assets/aarav_bday/ground_block.png",
+      "group": "tiles",
+      "w": 329,
+      "h": 183
+    },
+    "ledge_left": {
+      "file": "/assets/aarav_bday/ledge_left.png",
+      "group": "tiles",
+      "w": 306,
+      "h": 204
+    },
+    "ledge_right": {
+      "file": "/assets/aarav_bday/ledge_right.png",
+      "group": "tiles",
+      "w": 296,
+      "h": 201
+    },
+    "floating_platform": {
+      "file": "/assets/aarav_bday/floating_platform.png",
+      "group": "tiles",
+      "w": 399,
+      "h": 122
+    },
+    "small_island": {
+      "file": "/assets/aarav_bday/small_island.png",
+      "group": "tiles",
+      "w": 246,
+      "h": 152
+    },
+    "grass_stairs": {
+      "file": "/assets/aarav_bday/grass_stairs.png",
+      "group": "tiles",
+      "w": 297,
+      "h": 220
+    },
+    "rope_bridge": {
+      "file": "/assets/aarav_bday/rope_bridge.png",
+      "group": "tiles",
+      "w": 301,
+      "h": 165
+    },
+    "wood_cave": {
+      "file": "/assets/aarav_bday/wood_cave.png",
+      "group": "tiles",
+      "w": 392,
+      "h": 234
+    },
+    "teal_arch": {
+      "file": "/assets/aarav_bday/teal_arch.png",
+      "group": "tiles",
+      "w": 338,
+      "h": 224
+    },
+    "hill_tunnel": {
+      "file": "/assets/aarav_bday/hill_tunnel.png",
+      "group": "tiles",
+      "w": 344,
+      "h": 198
+    },
+    "goal_ring_pad": {
+      "file": "/assets/aarav_bday/goal_ring_pad.png",
+      "group": "tiles",
+      "w": 284,
+      "h": 244
+    },
+    "blue_star_pad": {
+      "file": "/assets/aarav_bday/blue_star_pad.png",
+      "group": "tiles",
+      "w": 382,
+      "h": 151
+    },
+    "cloud_a": {
+      "file": "/assets/aarav_bday/cloud_a.png",
+      "group": "tiles",
+      "w": 292,
+      "h": 188
+    },
+    "cloud_b": {
+      "file": "/assets/aarav_bday/cloud_b.png",
+      "group": "tiles",
+      "w": 340,
+      "h": 139
+    },
+    "green_hills": {
+      "file": "/assets/aarav_bday/green_hills.png",
+      "group": "tiles",
+      "w": 363,
+      "h": 145
+    },
+    "green_tree": {
+      "file": "/assets/aarav_bday/green_tree.png",
+      "group": "tiles",
+      "w": 240,
+      "h": 232
+    },
+    "aarav_idle": {
+      "file": "/assets/aarav_bday/aarav_idle.png",
+      "group": "chars",
+      "w": 190,
+      "h": 299
+    },
+    "aarav_run": {
+      "file": "/assets/aarav_bday/aarav_run.png",
+      "group": "chars",
+      "w": 215,
+      "h": 296
+    },
+    "aarav_jump": {
+      "file": "/assets/aarav_bday/aarav_jump.png",
+      "group": "chars",
+      "w": 217,
+      "h": 267
+    },
+    "aarav_celebrate": {
+      "file": "/assets/aarav_bday/aarav_celebrate.png",
+      "group": "chars",
+      "w": 206,
+      "h": 293
+    },
+    "maya_idle": {
+      "file": "/assets/aarav_bday/maya_idle.png",
+      "group": "chars",
+      "w": 202,
+      "h": 292
+    },
+    "maya_run": {
+      "file": "/assets/aarav_bday/maya_run.png",
+      "group": "chars",
+      "w": 235,
+      "h": 286
+    },
+    "maya_jump": {
+      "file": "/assets/aarav_bday/maya_jump.png",
+      "group": "chars",
+      "w": 231,
+      "h": 262
+    },
+    "maya_celebrate": {
+      "file": "/assets/aarav_bday/maya_celebrate.png",
+      "group": "chars",
+      "w": 224,
+      "h": 276
+    },
+    "leo_idle": {
+      "file": "/assets/aarav_bday/leo_idle.png",
+      "group": "chars",
+      "w": 157,
+      "h": 323
+    },
+    "leo_run": {
+      "file": "/assets/aarav_bday/leo_run.png",
+      "group": "chars",
+      "w": 210,
+      "h": 323
+    },
+    "leo_jump": {
+      "file": "/assets/aarav_bday/leo_jump.png",
+      "group": "chars",
+      "w": 221,
+      "h": 267
+    },
+    "leo_celebrate": {
+      "file": "/assets/aarav_bday/leo_celebrate.png",
+      "group": "chars",
+      "w": 199,
+      "h": 323
+    },
+    "zoe_idle": {
+      "file": "/assets/aarav_bday/zoe_idle.png",
+      "group": "chars",
+      "w": 189,
+      "h": 332
+    },
+    "zoe_run": {
+      "file": "/assets/aarav_bday/zoe_run.png",
+      "group": "chars",
+      "w": 209,
+      "h": 330
+    },
+    "zoe_jump": {
+      "file": "/assets/aarav_bday/zoe_jump.png",
+      "group": "chars",
+      "w": 220,
+      "h": 262
+    },
+    "zoe_celebrate": {
+      "file": "/assets/aarav_bday/zoe_celebrate.png",
+      "group": "chars",
+      "w": 217,
+      "h": 332
+    },
+    "rosina_idle": {
+      "file": "/assets/aarav_bday/rosina_idle.png",
+      "group": "chars",
+      "w": 263,
+      "h": 450
+    },
+    "rosina_run": {
+      "file": "/assets/aarav_bday/rosina_run.png",
+      "group": "chars",
+      "w": 280,
+      "h": 450
+    },
+    "rosina_jump": {
+      "file": "/assets/aarav_bday/rosina_jump.png",
+      "group": "chars",
+      "w": 291,
+      "h": 462
+    },
+    "rosina_celebrate": {
+      "file": "/assets/aarav_bday/rosina_celebrate.png",
+      "group": "chars",
+      "w": 279,
+      "h": 460
+    },
+    "mario_idle": {
+      "file": "/assets/aarav_bday/mario_idle.png",
+      "group": "chars",
+      "w": 193,
+      "h": 480
+    },
+    "mario_run": {
+      "file": "/assets/aarav_bday/mario_run.png",
+      "group": "chars",
+      "w": 278,
+      "h": 480
+    },
+    "mario_jump": {
+      "file": "/assets/aarav_bday/mario_jump.png",
+      "group": "chars",
+      "w": 285,
+      "h": 480
+    },
+    "mario_celebrate": {
+      "file": "/assets/aarav_bday/mario_celebrate.png",
+      "group": "chars",
+      "w": 275,
+      "h": 480
+    },
+    "pipe_green": {
+      "file": "/assets/aarav_bday/pipe_green.png",
+      "group": "props",
+      "w": 194,
+      "h": 260
+    },
+    "pipe_ice": {
+      "file": "/assets/aarav_bday/pipe_ice.png",
+      "group": "props",
+      "w": 208,
+      "h": 266
+    },
+    "pipe_dark": {
+      "file": "/assets/aarav_bday/pipe_dark.png",
+      "group": "props",
+      "w": 198,
+      "h": 263
+    },
+    "xmas_tree": {
+      "file": "/assets/aarav_bday/xmas_tree.png",
+      "group": "props",
+      "w": 206,
+      "h": 309
+    },
+    "candy_cane": {
+      "file": "/assets/aarav_bday/candy_cane.png",
+      "group": "props",
+      "w": 157,
+      "h": 271
+    },
+    "danger_sign": {
+      "file": "/assets/aarav_bday/danger_sign.png",
+      "group": "props",
+      "w": 235,
+      "h": 239
+    },
+    "danger_bumper": {
+      "file": "/assets/aarav_bday/danger_bumper.png",
+      "group": "props",
+      "w": 219,
+      "h": 255
+    },
+    "castle_lantern": {
+      "file": "/assets/aarav_bday/castle_lantern.png",
+      "group": "props",
+      "w": 161,
+      "h": 268
+    },
+    "ice_block": {
+      "file": "/assets/aarav_bday/ice_block.png",
+      "group": "props",
+      "w": 270,
+      "h": 247
+    },
+    "power_mushroom": {
+      "file": "/assets/aarav_bday/power_mushroom.png",
+      "group": "items",
+      "w": 247,
+      "h": 260
+    },
+    "brick_block": {
+      "file": "/assets/aarav_bday/brick_block.png",
+      "group": "blocks",
+      "w": 220,
+      "h": 220
+    },
+    "question_block": {
+      "file": "/assets/aarav_bday/question_block.png",
+      "group": "blocks",
+      "w": 220,
+      "h": 220
+    },
+    "used_block": {
+      "file": "/assets/aarav_bday/used_block.png",
+      "group": "blocks",
+      "w": 220,
+      "h": 220
+    }
+  }
+}

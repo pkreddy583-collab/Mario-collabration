@@ -1,0 +1,6 @@
+{
+  "name": "Mario",
+  "description": "A horizontal arcade featuring 4-player Mario 2.5D climbing across 10 worlds alongside 11 classic 3D action, racing, and strategy games.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

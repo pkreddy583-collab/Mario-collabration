@@ -1,0 +1,541 @@
+// Session-only matching using motion prediction, clothing-color histogram and body scale.
+// No faces, images, or descriptors are sent to a server.
+export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+export function similarity(a, b) {
+  if (!a || !b || a.length !== b.length) return 0.5;
+  let dot = 0, s1 = 0, s2 = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    s1 += a[i] * a[i];
+    s2 += b[i] * b[i];
+  }
+  return s1 * s2 ? clamp(dot / Math.sqrt(s1 * s2), 0, 1) : 0.5;
+}
+
+// One-to-one body assignment across the ENTIRE camera image. Spatial motion
+// is a short-term clue, never a player zone. The registered clothing/body
+// signature stays with the player through a side swap or a missing frame.
+function shapeDifference(a, b) {
+  if (!a || !b) return 0.12;
+  let n = 0, sum = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (Number.isFinite(a[i]) && Number.isFinite(b[i])) {
+      sum += Math.min(0.7, Math.abs(Math.log(Math.max(0.03, a[i]) / Math.max(0.03, b[i]))));
+      n++;
+    }
+  }
+  return n ? sum / n : 0.12;
+}
+
+function appSimilarity(s, d) {
+  const anchor = similarity(s.anchorAppearance || s.appearance, d.appearance);
+  const recent = similarity(s.appearance, d.appearance);
+  const top = 0.76 * anchor + 0.24 * recent;
+  if (!s.anchorLower || !d.lowerAppearance) return top;
+  return 0.72 * top + 0.28 * similarity(s.anchorLower, d.lowerAppearance);
+}
+
+export function matchTracks(slots, dets, now) {
+  const results = [];
+  const missing = 0.88;
+
+  function cost(s, d) {
+    if (!s.registered) return 0.1;
+    const gap = Math.max(0, (now - s.lastSeen) / 1000);
+    const dt = Math.min(gap, 0.55);
+    const predX = clamp(s.x + (s.vx || 0) * dt, 0, 1);
+    const predY = clamp(s.y + (s.vy || 0) * dt, 0, 1);
+    const dx = d.x - predX;
+    const dy = d.y - predY;
+    const spatial = Math.hypot(dx, dy * 0.65);
+    const app = appSimilarity(s, d);
+    const quality = Math.min(s.appearanceQuality ?? 1, d.appearanceQuality ?? 1);
+    const spatialWeight = gap < 0.6 ? 0.85 : gap < 1.5 ? 0.42 : 0.14;
+    const colorWeight = quality > 0.62 ? 1.48 : 0.95;
+    const shape = shapeDifference(s.anchorShape || s.shape, d.shape);
+    const size = Math.min(1, Math.abs(Math.log(Math.max(0.01, d.size) / Math.max(0.01, s.size))));
+    // Refuse a contradictory, reliable clothing match rather than stealing
+    // another player's avatar. Near-identical outfits can still use motion.
+    if (quality > 0.62 && app < 0.28) return Infinity;
+    return spatialWeight * spatial + colorWeight * (1 - app) + 0.30 * shape + 0.055 * size;
+  }
+
+  const costs = slots.map((s) => dets.map((d) => cost(s, d)));
+
+  function visit(i, used, a, total) {
+    if (i === slots.length) {
+      results.push({ pairs: a, cost: total });
+      return;
+    }
+    visit(i + 1, used, a.concat(-1), total + missing);
+    for (let j = 0; j < dets.length; j++) {
+      if (!used.has(j) && costs[i][j] < missing) {
+        used.add(j);
+        visit(i + 1, used, a.concat(j), total + costs[i][j]);
+        used.delete(j);
+      }
+    }
+  }
+
+  visit(0, new Set(), [], 0);
+  results.sort((a, b) => a.cost - b.cost);
+  const best = results[0] || { pairs: slots.map(() => -1), cost: Infinity };
+  const margins = best.pairs.map((j, i) => {
+    const alt = results.find((r) => r.pairs[i] !== j);
+    return alt ? alt.cost - best.cost : 1;
+  });
+  const ambiguousSlots = best.pairs.map((j, i) => {
+    if (j < 0) return false;
+    const gap = now - (slots[i].lastSeen || 0);
+    return margins[i] < (gap > 800 ? 0.085 : 0.05);
+  });
+  const pairs = best.pairs.map((j, i) => (ambiguousSlots[i] ? -1 : j));
+  return {
+    pairs,
+    ambiguousSlots,
+    margins,
+    ambiguous: ambiguousSlots.some(Boolean),
+    margin: margins.length ? Math.min(...margins) : 1,
+  };
+}
+
+function leanValue(d) {
+  const L = d.l;
+  if (!L) return 0;
+  const raw = (l) => l && (l.visibility ?? 1) > 0.32;
+  if (!raw(L[11]) || !raw(L[12])) return 0;
+  const sh = (L[11].x + L[12].x) / 2;
+  if (raw(L[23]) && raw(L[24])) return -(sh - (L[23].x + L[24].x) / 2) / Math.max(0.06, d.size);
+  if (raw(L[0])) return -(L[0].x - sh) / Math.max(0.06, d.size);
+  return 0;
+}
+
+export function resetGestures(s, d, now) {
+  Object.assign(s, {
+    baseline: d.y,
+    neutralLean: leanValue(d),
+    lastBodyY: d.y,
+    lastBodyTime: now,
+    gestureSize: d.size,
+    lastGestureSize: d.size,
+    sizeEMA: d.size,
+    depthSettling: 0,
+    bodyArmed: false,
+    landFrames: 0,
+    handArmed: false,
+    handHigh: 0,
+    handLow: 0,
+    duck: false,
+    duckFrames: 0,
+    duckReleaseFrames: 0,
+    duckReleaseAt: -Infinity,
+    walkUntil: 0,
+    walkCadence: 0.72,
+    stepLatch: 0,
+    lastStepLeg: 0,
+    lastStepTime: 0,
+    lastWalkTime: 0,
+    bounceDir: 0,
+    bouncePeaks: [],
+    lastBounceY: d.y,
+    marchEnergy: 0,
+    kickArmed: false,
+    kickLatched: false,
+    kickHigh: 0,
+    kickLow: 0,
+    kickSide: 0,
+    kneeBaseL: undefined,
+    kneeBaseR: undefined,
+    lean: 0,
+    leanFrames: 0,
+    leanCandidate: 0,
+    direction: 0,
+    bodyHistory: [{ t: now, y: d.y }],
+  });
+}
+
+export function updateTrack(s, d, now, learn = true) {
+  const gap = (now - (s.lastSeen || now - 100)) / 1000;
+  const dt = clamp(gap, 0.04, 0.8);
+  if (s.registered) {
+    if (gap > 0.7) {
+      s.vx = 0;
+      s.vy = 0;
+    } else {
+      s.vx = lerp(s.vx || 0, clamp((d.x - s.x) / dt, -1.6, 1.6), 0.55);
+      s.vy = lerp(s.vy || 0, clamp((d.y - s.y) / dt, -1.6, 1.6), 0.55);
+    }
+  } else {
+    s.vx = 0;
+    s.vy = 0;
+    resetGestures(s, d, now);
+    s.anchorAppearance = d.appearance?.slice() || null;
+    s.appearance = d.appearance?.slice() || null;
+    s.anchorLower = d.lowerAppearance?.slice() || null;
+    s.anchorShape = d.shape?.slice() || null;
+  }
+  s.registered = true;
+  s.x = d.x;
+  s.y = d.y;
+  s.size = d.size;
+  s.present = true;
+  s.missFrames = 0;
+  s.lastSeen = now;
+  s.shape = d.shape;
+  s.appearanceQuality = d.appearanceQuality ?? 1;
+  s.landmarks = d.l;
+  if (learn && d.appearance && (d.appearanceQuality ?? 1) > 0.65 && similarity(s.anchorAppearance, d.appearance) > 0.70) {
+    if (!s.appearance) s.appearance = d.appearance.slice();
+    else s.appearance = s.appearance.map((v, i) => lerp(v, d.appearance[i], 0.04));
+  }
+}
+
+export function motionGesture(s, d, now, standing) {
+  let jump = false;
+  let kick = false;
+  let walkStrength = 0;
+  const raw = (l) => l && (l.visibility ?? 1) > 0.35;
+  const legRaw = (l) => l && (l.visibility ?? 1) > 0.25;
+  const L = d.l;
+  const dt = clamp((now - (s.lastBodyTime || now - 100)) / 1000, 0.04, 0.55);
+  const rawUnit = Math.max(0.065, d.size);
+  const unitEMA = s.sizeEMA === undefined ? rawUnit : lerp(s.sizeEMA, rawUnit, 0.42);
+  s.sizeEMA = unitEMA;
+  const unit = unitEMA;
+  const lastSize = s.lastGestureSize ?? unit;
+  const reference = s.gestureSize ?? unit;
+
+  const kneeAngle = (hip, knee, ankle) => {
+    if (![hip, knee, ankle].every((i) => legRaw(L[i]))) return null;
+    const a = L[hip], b = L[knee], c = L[ankle];
+    const ax = (a.x - b.x) * (d.aspect || 1), ay = a.y - b.y;
+    const cx = (c.x - b.x) * (d.aspect || 1), cy = c.y - b.y;
+    const m = Math.hypot(ax, ay) * Math.hypot(cx, cy);
+    return m > 0.0006 ? Math.acos(clamp((ax * cx + ay * cy) / m, -1, 1)) * 180 / Math.PI : null;
+  };
+
+  const kl = kneeAngle(23, 25, 27);
+  const kr = kneeAngle(24, 26, 28);
+  // Both knees bending distinguishes a deliberate squat from moving nearer
+  // the camera even if the torso projection changes.
+  const bent =
+    standing &&
+    kl !== null &&
+    kr !== null &&
+    kl < 152 &&
+    kr < 152 &&
+    kl < (s.kneeAngleL ?? 170) - 11 &&
+    kr < (s.kneeAngleR ?? 170) - 11;
+
+  if (standing && !s.duck && kl !== null && kr !== null && kl > 154 && kr > 154) {
+    s.kneeAngleL = s.kneeAngleL === undefined ? kl : lerp(s.kneeAngleL, kl, 0.065);
+    s.kneeAngleR = s.kneeAngleR === undefined ? kr : lerp(s.kneeAngleR, kr, 0.065);
+  }
+
+  // Smooth tolerance so normal gentle marching bob does not falsely trigger depthSettling.
+  const scaleChange =
+    !bent &&
+    (Math.abs(Math.log(unit / Math.max(0.065, lastSize))) > 0.095 ||
+      Math.abs(Math.log(unit / Math.max(0.065, reference))) > 0.19);
+  s.lastGestureSize = unit;
+
+  if (scaleChange && !s.duck) {
+    s.gestureSize = unit;
+    s.depthSettling = 2;
+    s.baseline = d.y;
+    s.lastBodyY = d.y;
+    s.bodyArmed = false;
+    s.landFrames = 0;
+    s.duckFrames = 0;
+    s.bodyHistory = [{ t: now, y: d.y }];
+  } else if (s.depthSettling > 0) {
+    s.depthSettling--;
+    s.baseline = d.y;
+    s.lastBodyY = d.y;
+    s.bodyArmed = false;
+    s.landFrames = 0;
+    s.bodyHistory = [{ t: now, y: d.y }];
+  } else {
+    s.gestureSize = lerp(reference, unit, 0.045);
+  }
+
+  // Maintain short vertical history buffer for reliable low-FPS mobile jump detection.
+  if (!Array.isArray(s.bodyHistory)) s.bodyHistory = [];
+  s.bodyHistory.push({ t: now, y: d.y });
+  while (s.bodyHistory.length > 5 || (s.bodyHistory.length > 1 && now - s.bodyHistory[0].t > 460)) {
+    s.bodyHistory.shift();
+  }
+  const oldest = s.bodyHistory[0];
+  const histDt = Math.max(0.05, (now - oldest.t) / 1000);
+  const histRise = oldest.y - d.y;
+
+  const verticalReady = !(s.depthSettling > 0 || scaleChange);
+  const v = verticalReady ? ((s.lastBodyY ?? d.y) - d.y) / dt : 0;
+  const peakV = verticalReady ? Math.max(v, histRise / histDt) : 0;
+  const height = verticalReady ? (s.baseline ?? d.y) - d.y : 0;
+  const enter = Math.max(standing ? 0.034 : 0.028, unit * (standing ? 0.23 : 0.19));
+  const leave = Math.max(0.012, unit * 0.10);
+  const duckCandidate = verticalReady && height < -enter;
+
+  // Crouching is a held state with hysteresis (2 frames enter / 2 frames exit).
+  if (duckCandidate) {
+    s.duckFrames = (s.duckFrames || 0) + 1;
+    s.duckReleaseFrames = 0;
+    if (s.duckFrames >= 2) s.duck = true;
+  } else if (verticalReady && height > -leave) {
+    s.duckFrames = 0;
+    s.duckReleaseFrames = (s.duckReleaseFrames || 0) + 1;
+    if (s.duck && s.duckReleaseFrames >= 2) {
+      s.duck = false;
+      s.duckReleaseAt = now;
+    }
+  } else {
+    s.duckFrames = 0;
+    s.duckReleaseFrames = 0;
+  }
+
+  const duck = !!s.duck;
+  const recovering = now - (s.duckReleaseAt ?? -Infinity) < 260;
+  const crouchBlocked = duck || duckCandidate || recovering;
+  if (crouchBlocked) {
+    s.walkUntil = 0;
+    s.stepLatch = 0;
+    s.kickArmed = false;
+    s.kickHigh = 0;
+    s.kickLow = 0;
+    s.handArmed = false;
+    s.handHigh = 0;
+    s.handLow = 0;
+    s.bodyArmed = false;
+    s.landFrames = 0;
+  }
+
+  // Both real and hand jumps are blocked until after a crouch has ended.
+  const margin = standing ? 0.020 : 0.035;
+  const hand =
+    (raw(L[15]) && L[15].y < L[11].y + margin) ||
+    (raw(L[16]) && L[16].y < L[12].y + margin);
+  const down =
+    raw(L[15]) &&
+    L[15].y > L[11].y + 0.072 &&
+    raw(L[16]) &&
+    L[16].y > L[12].y + 0.072;
+
+  if (!crouchBlocked && !s.kickLatched) {
+    if (hand) {
+      s.handHigh = (s.handHigh || 0) + 1;
+      s.handLow = 0;
+      if (s.handHigh >= 2 && s.handArmed) {
+        s.handArmed = false;
+        jump = true;
+      }
+    } else if (down) {
+      s.handLow = (s.handLow || 0) + 1;
+      s.handHigh = 0;
+      if (s.handLow >= 2) s.handArmed = true;
+    } else {
+      s.handHigh = 0;
+      s.handLow = 0;
+    }
+
+    if (standing) {
+      const threshold = Math.max(0.022, unit * 0.16);
+      if (verticalReady && s.bodyArmed && height > threshold && peakV > 0.07) {
+        jump = true;
+        s.bodyArmed = false;
+        s.handArmed = false;
+        s.landFrames = 0;
+      }
+      if (!s.bodyArmed && Math.abs(height) < threshold * 0.55 && Math.abs(v) < 0.20) {
+        s.landFrames = (s.landFrames || 0) + 1;
+        if (s.landFrames >= 2) s.bodyArmed = true;
+      } else if (Math.abs(height) >= threshold * 0.55) {
+        s.landFrames = 0;
+      }
+      if (jump) {
+        s.bodyArmed = false;
+        s.handArmed = false;
+        s.landFrames = 0;
+        s.walkUntil = 0;
+      }
+      if (s.bodyArmed && Math.abs(v) < 0.10 && Math.abs(height) < threshold * 0.72) {
+        s.baseline = lerp(s.baseline ?? d.y, d.y, 0.024);
+      }
+    } else if (Math.abs(v) < 0.08 && Math.abs(height) < leave) {
+      s.baseline = lerp(s.baseline ?? d.y, d.y, 0.024);
+    }
+  }
+
+  s.lastBodyY = d.y;
+  s.lastBodyTime = now;
+
+  // Standing locomotion:
+  // 1) Primary alternating knee lift (child-friendly low thresholds).
+  // 2) Secondary gentle rhythmic bounce-march fallback for small kids or partial leg visibility.
+  // High-knee kick stays cleanly separated from ordinary marching.
+  const kneeReady = raw(L[23]) && raw(L[24]) && legRaw(L[25]) && legRaw(L[26]);
+
+  if (kneeReady && !crouchBlocked && !jump) {
+    const left = (L[25].y - L[23].y) / unit;
+    const right = (L[26].y - L[24].y) / unit;
+    if (s.kneeBaseL === undefined) {
+      s.kneeBaseL = standing ? Math.max(0.55, left) : left;
+      s.kneeBaseR = standing ? Math.max(0.55, right) : right;
+    }
+    const lr = s.kneeBaseL - left;
+    const rr = s.kneeBaseR - right;
+    const neutral = Math.abs(lr) < 0.055 && Math.abs(rr) < 0.055;
+    const side =
+      lr > 0.060 && lr > rr + 0.042 ? 1 : rr > 0.060 && rr > lr + 0.042 ? -1 : 0;
+    const high =
+      side === 1
+        ? lr > 0.28 && Math.abs(rr) < 0.20
+        : side === -1
+        ? rr > 0.28 && Math.abs(lr) < 0.20
+        : false;
+
+    if (neutral) {
+      s.kickLow = (s.kickLow || 0) + 1;
+      s.kickHigh = 0;
+      s.kickSide = 0;
+      s.stepLatch = 0;
+      if (s.kickLow >= 3) {
+        s.kickArmed = true;
+        s.kickLatched = false;
+        s.kneeBaseL = lerp(s.kneeBaseL, left, 0.045);
+        s.kneeBaseR = lerp(s.kneeBaseR, right, 0.045);
+      }
+    } else {
+      s.kickLow = 0;
+      if (high) {
+        if (s.kickSide !== side) {
+          s.kickSide = side;
+          s.kickHigh = 0;
+        }
+        s.kickHigh = (s.kickHigh || 0) + 1;
+        if (
+          s.kickHigh >= 2 &&
+          s.kickArmed &&
+          !s.kickLatched &&
+          now - (s.lastWalkTime || -10000) > 420 &&
+          Math.abs(v) < 0.38
+        ) {
+          kick = true;
+          s.kickArmed = false;
+          s.kickLatched = true;
+          s.walkUntil = 0;
+          s.bodyArmed = false;
+          s.handArmed = false;
+        }
+      } else {
+        s.kickHigh = 0;
+        s.kickSide = 0;
+      }
+
+      if (standing && side && !s.kickLatched && Math.abs(v) < 0.42 && s.stepLatch !== side) {
+        const gap = now - (s.lastStepTime || 0);
+        const alternating = !!s.lastStepLeg && side !== s.lastStepLeg && gap < 1100;
+        if (!high || alternating) {
+          s.walkUntil = now + 580;
+          s.lastWalkTime = now;
+          s.walkCadence = alternating ? clamp(1.12 - gap / 1900, 0.68, 1.0) : 0.72;
+        }
+        s.lastStepLeg = side;
+        s.lastStepTime = now;
+        s.stepLatch = side;
+      }
+    }
+    if (standing && !s.kickLatched && !kick && now < (s.walkUntil || 0)) {
+      walkStrength = s.walkCadence || 0.72;
+    }
+  } else {
+    s.kickHigh = 0;
+    s.kickLow = 0;
+    s.kickSide = 0;
+    s.kickArmed = false;
+    // Keep brief momentum if knees briefly flicker out of view mid-march.
+    if (standing && !crouchBlocked && !jump && now < (s.walkUntil || 0)) {
+      walkStrength = (s.walkCadence || 0.65) * 0.85;
+    }
+  }
+
+  // Gentle low-amplitude vertical march cadence fallback when standing.
+  // Helps small kids or partial frames whose knees stay close to neutral while jogging in place.
+  if (standing && !crouchBlocked && !jump && !kick && !s.kickLatched && verticalReady) {
+    const dy = (s.lastBounceY ?? d.y) - d.y;
+    const minOsc = Math.max(0.0045, unit * 0.028);
+    const maxOsc = Math.max(0.022, unit * 0.16);
+    if (!Array.isArray(s.bouncePeaks)) s.bouncePeaks = [];
+    if (Math.abs(dy) >= minOsc && Math.abs(height) < maxOsc) {
+      const sign = Math.sign(dy);
+      if (s.bounceDir && sign !== s.bounceDir) {
+        s.bouncePeaks.push(now);
+      }
+      s.bounceDir = sign;
+      s.lastBounceY = d.y;
+    } else if (Math.abs(dy) < minOsc * 0.45) {
+      s.lastBounceY = lerp(s.lastBounceY ?? d.y, d.y, 0.2);
+    }
+    s.bouncePeaks = s.bouncePeaks.filter((t) => now - t < 1150);
+    s.marchEnergy = clamp(s.bouncePeaks.length / 3, 0, 1);
+    if (walkStrength === 0 && s.bouncePeaks.length >= 2) {
+      walkStrength = clamp(0.56 + (s.bouncePeaks.length - 2) * 0.14, 0.56, 0.88);
+      s.walkUntil = Math.max(s.walkUntil || 0, now + 420);
+      s.lastWalkTime = now;
+    }
+  } else {
+    s.marchEnergy = 0;
+  }
+
+  // A deliberate lean relative to the player's own starting posture is
+  // required in couch mode. Neutral pose, reversals and noisy detections stop
+  // immediately; two consistent observations are required to start a new lean.
+  const measured = leanValue(d);
+  if (s.neutralLean === undefined) s.neutralLean = measured;
+  const nx = measured - s.neutralLean;
+  s.lean = lerp(s.lean || 0, nx, 0.60);
+  const leanThresh = standing ? 0.22 : 0.20;
+  const candidate =
+    Math.abs(nx) > leanThresh && Math.abs(s.lean) > 0.13 && Math.sign(nx) === Math.sign(s.lean)
+      ? Math.sign(nx)
+      : 0;
+  if (candidate === 0) {
+    s.direction = 0;
+    s.leanFrames = 0;
+    s.leanCandidate = 0;
+  } else if (candidate !== s.leanCandidate) {
+    s.direction = 0;
+    s.leanCandidate = candidate;
+    s.leanFrames = 1;
+  } else {
+    s.leanFrames = (s.leanFrames || 0) + 1;
+    if (s.leanFrames >= 2) s.direction = candidate;
+  }
+
+  const direction = s.direction || 0;
+  const finalDirection =
+    duck || duckCandidate || kick || s.kickLatched
+      ? 0
+      : standing
+      ? walkStrength
+        ? direction < 0
+          ? -1
+          : 1
+        : 0
+      : direction;
+
+  return {
+    jump,
+    kick,
+    duck,
+    walkStrength,
+    direction: finalDirection,
+    confidence: d.appearanceQuality ?? 1,
+    timestamp: now,
+    playerId: s.slotIndex ?? 0,
+    kneeReady,
+    marchEnergy: s.marchEnergy || 0,
+  };
+}
