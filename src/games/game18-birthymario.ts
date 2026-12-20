@@ -1,27 +1,27 @@
 import type { ArcadeGameInstance, ArcadeGameModule } from './types';
 
 /**
- * Birthy Mario Adventure (v13 + MediaPipe/Mobile/TV fixes)
+ * Birthy Mario Adventure (v30 + MediaPipe/Mobile/TV fixes)
  * Imported complete from https://github.com/kishore583583/mario
  * Mounted directly from /public/games/birthy-mario/index.html to preserve
- * 100% of the original artwork, 5 themed worlds, characters, animations,
+ * 100% of the original artwork, 14 themed worlds, characters, animations,
  * power-ups, collisions, sound, and level progression.
  */
 export const game18BirthyMario: ArcadeGameModule = {
   meta: {
     id: 'birthy-mario-v13',
-    title: 'Birthy Mario v13',
-    subtitle: '5-World Co-op · 1–4P MediaPipe & TV',
+    title: 'Birthy Mario',
+    subtitle: '14 Worlds · 1–4P Motion & TV',
     genre: 'Platformer',
     players: '1–4 Players',
     supportsTwoPlayerCamera: true,
     maxCameraPoses: 4,
     description:
-      'Complete imported Birthy Mario Adventure with all 5 themed worlds (Meadow, Snow, Christmas, Coral Coast, Lava Workshop), repaired decoupled 1–4 player MediaPipe tracking, smooth mobile FPS, and non-distorting TV/AirPlay fullscreen.',
+      'Latest Birthy Mario Adventure: 14 themed worlds, 77 selectable heroes with unique powers, independent motion gestures, and a smoother wide co-op camera.',
     controlsSummary: [
       'Built-in 1–4P Camera',
       'Touch & Keyboard',
-      'Standing / Couch',
+      'TV body / Phone hands',
       'TV / AirPlay Ready',
     ],
     accentColor: 'cyan',
