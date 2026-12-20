@@ -1,4 +1,4 @@
-import {matchTracks,updateTrack,motionGesture,resetGestures} from './tracking.js';
+import {matchTracks,updateTrack,motionGesture,resetGestures,inferenceDelay,physicsSteps} from './tracking.js?v=15';
 const $=s=>document.querySelector(s);
 const canvas=$('#world'),ctx=canvas.getContext('2d',{alpha:false});
 const settings={level:'meadow',players:2,mode:'touch',speed:'slow',position:'standing',autoRun:'off',tvView:'on',avatars:[16,17,12,4]};
@@ -25,6 +25,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(v,b)),lerp=(a,b,t)=>a+(b-a)*t;
 // Match the actual visible iPhone/Safari viewport, including orientation and
 // toolbar changes, without a fixed 16:9 letterbox or a stretched game image.
 const isMobileSafari=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+let cameraUiReady=false;
 function resize(){
  const vv=window.visualViewport;
  const w0=vv?.width||innerWidth,h0=vv?.height||innerHeight;
@@ -32,7 +33,7 @@ function resize(){
  document.documentElement.style.setProperty('--game-width',w0+'px');
  document.documentElement.style.setProperty('--game-height',h0+'px');
  const rect=canvas.getBoundingClientRect(),w=rect.width||w0,h=rect.height||h0;
- dpr=Math.min(devicePixelRatio||1,isMobileSafari?1.5:2);
+ dpr=Math.min(devicePixelRatio||1,isMobileSafari?(settings.mode==='camera'?1.25:1.5):2);
  const bw=Math.max(1,Math.round(w*dpr)),bh=Math.max(1,Math.round(h*dpr));
  if(canvas.width!==bw)canvas.width=bw;if(canvas.height!==bh)canvas.height=bh;
  // Preserve full vertical world height in landscape/TV without stretching or cropping.
@@ -41,7 +42,8 @@ function resize(){
  scale=aspect<1.25?Math.min(h/H,w/960):h/H;
  W=w/scale;
  viewScale=Math.min(1,Math.max(.72,W/1000));
- if(typeof cameraLabels==='function')cameraLabels();
+ // The initial resize runs before camera state is initialized.
+ if(cameraUiReady&&state!=='menu')cameraLabels();
 }
 let resizeTimer=null;
 function scheduleResize(){resize();clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,160);requestAnimationFrame(resize);}
@@ -900,9 +902,11 @@ function render(){ctx.setTransform(scale*dpr,0,0,scale*dpr,0,0);background();if(
 }
 let renderFps=60,renderFrameCount=0,renderFpsAt=performance.now();
 function loop(now){
- const dt=Math.min(.04,Math.max(0,(now-last)/1000));last=now;
+ const dt=Math.max(0,(now-last)/1000);last=now;
  renderFrameCount++;if(now-renderFpsAt>=500){renderFps=Math.round(renderFrameCount*1000/(now-renderFpsAt));renderFrameCount=0;renderFpsAt=now;}
- update(dt);render();
+ // Preserve real-time movement across occasional slow frames without oversized physics steps.
+ for(const step of physicsSteps(dt))update(step);
+ render();
  if(diagVisible&&now-lastDiagPaint>200){lastDiagPaint=now;paintDiag();}
  requestAnimationFrame(loop);
 }
@@ -929,37 +933,40 @@ addEventListener('keydown',e=>{const key=e.key.toLowerCase();if(state!=='playing
 addEventListener('keyup',e=>{const key=e.key.toLowerCase();if(key in duckKeys&&players[duckKeys[key]])players[duckKeys[key]].duckInput=false;if(key in keyDirections){const [i,dir]=keyDirections[key];if(players[i]?.inputDir===dir)players[i].inputDir=null}});
 for(const type of ['contextmenu','selectstart','dragstart','gesturestart'])document.addEventListener(type,e=>{if(settings.mode==='touch'&&state==='playing'&&!paused&&e.cancelable)e.preventDefault();},{passive:false});
 addEventListener('blur',clearManualInput);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseAwake();if(state==='playing'){clearManualInput();if(!paused)pauseGame()}}else{lastFrameAt=performance.now();keepAwake();if(settings.mode==='camera'&&motionReady&&motionMode==='pose'&&['setup','playing'].includes(state))scheduleInference(0);}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseAwake();stopInferenceLoop();if(state==='playing'){clearManualInput();if(!paused)pauseGame()}}else{lastFrameAt=performance.now();last=lastFrameAt;keepAwake();if(settings.mode==='camera'&&motionReady&&motionMode==='pose'&&['setup','playing'].includes(state)){video.play().catch(()=>{});scheduleInference(0);}}});
 
 // Camera input is opt-in. Video is processed on device, not recorded.
 const video=$('#camera');let stream=null,poseModel=null,motionMode='off',lastDetect=0,lastVideo=-1,motionReady=false,slots=[],missSince=0,autoHold=false,registered=false,cameraAttempt=0,lastFrameAt=0,detectedCount=0,detectedStable=0;
-let inferenceTimer=null,rvfcId=null,detectRunning=false,detectDurationMs=85,lastPoseCount=0,lastMatchMargins=[],diagVisible=false,lastDiagPaint=0,detectFps=0,detectCountWindow=0,detectFpsAt=performance.now();
+cameraUiReady=true;
+let lastVideoRecovery=0,trackingDelegate='CPU',preferCpu=false;
+let inferenceTimer=null,detectRunning=false,detectDurationMs=85,lastPoseCount=0,lastMatchMargins=[],diagVisible=false,lastDiagPaint=0,detectFps=0,detectCountWindow=0,detectFpsAt=performance.now();
 function getMotionFreshnessMs(){return clamp(Math.max(600,detectDurationMs*3.2+240),600,1500);}
 const scratch=document.createElement('canvas');scratch.width=160;scratch.height=100;const sample=scratch.getContext('2d',{willReadFrequently:true});let enrollmentFrames=0;
 function stopInferenceLoop(){
  if(inferenceTimer!==null){clearTimeout(inferenceTimer);inferenceTimer=null;}
- if(rvfcId!==null&&video?.cancelVideoFrameCallback){try{video.cancelVideoFrameCallback(rvfcId);}catch{}rvfcId=null;}
  detectRunning=false;
 }
+// The old video-frame callback bypassed its own delay and could stop forever
+// when an iPhone hid the video. A single timer always yields to rendering,
+// polls for fresh frames and remains a watchdog even if callbacks stall.
 function scheduleInference(delayMs=0){
- if(inferenceTimer!==null||rvfcId!==null||!stream||!motionReady||motionMode!=='pose'||!poseModel)return;
+ if(inferenceTimer!==null||!stream||!motionReady||motionMode!=='pose'||!poseModel||document.hidden)return;
  const run=()=>{
-  inferenceTimer=null;rvfcId=null;
-  if(!stream||!motionReady||motionMode!=='pose'||!poseModel)return;
-  const now=performance.now();
-  if(['setup','playing'].includes(state)&&!document.hidden&&!paused){
-   motionTick(now);
-  }
-  const gap=Math.max(24,Math.min(110,Math.round(detectDurationMs*0.55)));
-  if(video.requestVideoFrameCallback&&!document.hidden&&state!=='menu'){
-   rvfcId=video.requestVideoFrameCallback(()=>{rvfcId=null;scheduleInference(0);});
-  }else{
-   inferenceTimer=setTimeout(()=>scheduleInference(0),gap);
-  }
+  inferenceTimer=null;
+  if(!stream||!motionReady||motionMode!=='pose'||!poseModel||document.hidden)return;
+  if(['setup','playing'].includes(state)&&!paused)motionTick(performance.now());else if(paused)lastFrameAt=performance.now();
+  if(stream&&motionReady&&!document.hidden) scheduleInference(paused?180:inferenceDelay(detectDurationMs,settings.players));
  };
  inferenceTimer=setTimeout(run,delayMs);
 }
-function stopCamera(){stopInferenceLoop();cameraAttempt++;const old=stream;stream=null;if(old)old.getTracks().forEach(t=>t.stop());video.pause();video.srcObject=null;motionReady=false;motionMode='off';autoHold=false;registered=false;enrollmentFrames=0;detectedCount=0;detectedStable=0;lastVideo=-1;lastDetect=0;lastFrameAt=0;const box=$('#cameraBox');box.classList.add('hidden');if(box.parentElement!==document.body)document.body.insertBefore(box,$('#overlay'));const labels=$('#cameraLabels');labels?.getContext('2d').clearRect(0,0,labels.width,labels.height);if(poseModel){try{poseModel.close()}catch{}poseModel=null}}
+function setCameraPreviewVisible(show){
+ const box=$('#cameraBox');
+ // Keep the active video rendered at a tiny size rather than display:none.
+ // Safari may stop delivering frames to a fully hidden video.
+ box.classList.remove('hidden');box.classList.toggle('previewParked',!show);
+ box.setAttribute('aria-hidden',String(!show));box.inert=!show;
+}
+function stopCamera(){stopInferenceLoop();cameraAttempt++;const old=stream;stream=null;if(old)old.getTracks().forEach(t=>t.stop());video.pause();video.srcObject=null;motionReady=false;motionMode='off';autoHold=false;registered=false;enrollmentFrames=0;detectedCount=0;detectedStable=0;lastVideo=-1;lastDetect=0;lastFrameAt=0;lastVideoRecovery=0;detectDurationMs=40;detectFps=0;detectCountWindow=0;const box=$('#cameraBox');box.classList.remove('previewParked');box.classList.add('hidden');box.inert=false;box.setAttribute('aria-hidden','true');if(box.parentElement!==document.body)document.body.insertBefore(box,$('#overlay'));const labels=$('#cameraLabels');labels?.getContext('2d').clearRect(0,0,labels.width,labels.height);if(poseModel){try{poseModel.close()}catch{}poseModel=null}}
 
 function setMotionSlots(){slots=Array.from({length:settings.players},(_,i)=>({slotIndex:i,x:0,y:0,size:.18,armed:true,present:false,registered:false,lastSeen:0,lastTrigger:0,direction:0,missFrames:0,lastGesture:null}));enrollmentFrames=0;detectedCount=0;detectedStable=0;missSince=0;autoHold=false;registered=false}
 function setupScreen(){
@@ -972,7 +979,7 @@ function setupScreen(){
  $('#cancelMotion').onclick=returnMenu;
  $('#retryTracking').onclick=setupCamera;
  $('#resetTracking').onclick=()=>{setMotionSlots();$('#useDetectedPlayers').classList.add('hidden');$('#beginMotion').disabled=true;$('#resetTracking').classList.add('hidden');$('#setupGuide').textContent='Stand comfortably anywhere in view. Finding each player…';document.querySelectorAll('#statusDots i').forEach(d=>d.classList.remove('on'));};
- $('#beginMotion').onclick=()=>{if(!motionReady||motionMode!=='pose'||!registered||slots.some(s=>!s.controlReady))return;const box=$('#cameraBox');document.body.insertBefore(box,$('#overlay'));startGame();box.classList.add('hidden');say(settings.position==='standing'?'Walk in place • jump • knee lift to kick • duck':'Lean to move • hand up to jump • dip to duck',3000)};
+ $('#beginMotion').onclick=()=>{if(!motionReady||motionMode!=='pose'||!registered||slots.some(s=>!s.controlReady))return;const box=$('#cameraBox');document.body.insertBefore(box,$('#overlay'));startGame();setCameraPreviewVisible(false);say(settings.position==='standing'?'Walk in place • jump • knee lift to kick • duck':'Lean to move • hand up to jump • dip to duck',3000)};
 }
 function errorDetail(e){return String(e?.name||'Error')+(e?.message?': '+String(e.message).slice(0,145):'')}
 function cameraErrorMessage(e,phase){
@@ -985,31 +992,58 @@ function cameraErrorMessage(e,phase){
  return 'Camera could not start: '+errorDetail(e)+'. Open the game directly in Safari or Chrome, then retry.';
 }
 async function loadTrackingModel(attempt){
- const url='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
- let expired=false,timer;
- const task=(async()=>{const mod=await import(url+'/vision_bundle.mjs');const resolver=await mod.FilesetResolver.forVisionTasks(url+'/wasm');const m=await mod.PoseLandmarker.createFromOptions(resolver,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'CPU'},runningMode:'VIDEO',numPoses:Math.min(4,settings.players+1),minPoseDetectionConfidence:.4,minPosePresenceConfidence:.4,minTrackingConfidence:.4});if(expired||attempt!==cameraAttempt||state!=='setup'){m.close();return null}return m;})();
- try{return await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(new Error('Tracking model timed out after 60 seconds'))},60000)})])}finally{clearTimeout(timer)}
+ const sources=['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21','https://unpkg.com/@mediapipe/tasks-vision@0.10.21'];
+ const active=()=>attempt===cameraAttempt&&state==='setup';
+ const status=message=>{if(active()&&$('#setupGuide'))$('#setupGuide').textContent=message};
+ let lastError;
+ for(const [i,url] of sources.entries()){
+  if(!active())return null;
+  let cancelled=false,timer;
+  const valid=()=>!cancelled&&active();
+  const task=(async()=>{
+   status(i?'Primary tracking download failed. Trying backup…':'Loading tracking engine…');
+   const mod=await import(url+'/vision_bundle.mjs');if(!valid())return null;
+   status('Loading camera processing runtime…');
+   const resolver=await mod.FilesetResolver.forVisionTasks(url+'/wasm');if(!valid())return null;
+   // CPU is conservative on iOS. Other browsers can try GPU with CPU fallback.
+   const delegates=isMobileSafari||preferCpu?['CPU']:['GPU','CPU'];
+   for(const delegate of delegates){
+    if(!valid())return null;
+    status('Loading pose model ('+delegate+')…');
+    try{
+     const model=await mod.PoseLandmarker.createFromOptions(resolver,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate},runningMode:'VIDEO',numPoses:Math.max(1,Math.min(4,settings.players)),minPoseDetectionConfidence:.4,minPosePresenceConfidence:.4,minTrackingConfidence:.4,outputSegmentationMasks:false});
+     if(!valid()){model.close();return null;}
+     trackingDelegate=delegate;return model;
+    }catch(e){lastError=e;if(delegate==='CPU')throw e;}
+   }
+   return null;
+  })();
+  try{const model=await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>{cancelled=true;reject(new Error('Tracking download timed out'))},28000)})]);if(model)return model;if(!active())return null;}
+  catch(e){lastError=e;console.warn('Tracking source '+(i+1)+' failed: '+errorDetail(e));}
+  finally{cancelled=true;clearTimeout(timer);}
+ }
+ throw lastError||new Error('Tracking model unavailable');
 }
 async function setupCamera(){
- stopCamera();state='setup';setupScreen();setMotionSlots();
+ stopCamera();state='setup';setupScreen();setMotionSlots();resize();
  const attempt=cameraAttempt,active=()=>attempt===cameraAttempt&&state==='setup',guide=()=>$('#setupGuide');
  const fail=(message)=>{if(!active())return;guide().textContent=message;$('#beginMotion').disabled=true;$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden')};
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){fail('Camera is not supported in this browser or embedded preview. Open the game directly in Safari or Chrome, then grant camera permission.');return}
  let phase='permission';
  try{
-  let capture;try{capture=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}}})}
+  let capture;try{capture=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:settings.players===1?480:640},height:{ideal:settings.players===1?360:480},frameRate:{ideal:15,max:20}}})}
   catch(e){if(e?.name!=='OverconstrainedError')throw e;capture=await navigator.mediaDevices.getUserMedia({audio:false,video:true})}
   if(!active()){capture.getTracks().forEach(t=>t.stop());return}
-  stream=capture;phase='play';const box=$('#cameraBox');box.classList.remove('hidden');$('#cameraLabel').textContent='Camera starting…';video.muted=true;video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');video.srcObject=capture;
+  stream=capture;phase='play';setCameraPreviewVisible(true);$('#cameraLabel').textContent='Camera starting…';video.muted=true;video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');video.srcObject=capture;
   let playTimer;
   try{await Promise.race([video.play(),new Promise((_,reject)=>{playTimer=setTimeout(()=>reject(new Error('Video start timed out')),12000)})])}finally{clearTimeout(playTimer)}
   if(!active())return;
-  lastFrameAt=performance.now();$('#cameraLabel').textContent='Camera connected';guide().textContent='Camera connected. Loading full-body tracking…';
+  lastFrameAt=performance.now();lastVideoRecovery=0;$('#cameraLabel').textContent='Camera connected';guide().textContent='Camera connected. Loading full-body tracking…';
   for(const track of capture.getVideoTracks())track.addEventListener('ended',()=>{if(stream===capture&&['setup','playing'].includes(state))trackingFailed(new Error('Camera disconnected or permission removed'))},{once:true});
  }catch(e){if(!active())return;console.warn('Camera startup failed: '+errorDetail(e));const old=stream;stream=null;if(old)old.getTracks().forEach(t=>t.stop());video.srcObject=null;$('#cameraBox').classList.add('hidden');fail(cameraErrorMessage(e,phase));return}
  try{
   const model=await loadTrackingModel(attempt);if(!active()){model?.close();return}if(!model)throw new Error('Model unavailable');
-  poseModel=model;motionMode='pose';motionReady=true;lastFrameAt=performance.now();guide().textContent='Tracking ready. Finding players…';$('#cameraLabel').textContent='Player tracking • local';scheduleInference(0);
+  poseModel=model;motionMode='pose';motionReady=true;lastFrameAt=performance.now();guide().textContent='Tracking ready. Finding players…';$('#cameraLabel').textContent='Player tracking • '+trackingDelegate+' • local';detectDurationMs=40;detectFpsAt=performance.now();scheduleInference(0);
  }catch(e){if(!active())return;console.warn('Full-body model unavailable: '+errorDetail(e));motionMode='off';motionReady=false;$('#cameraLabel').textContent='Camera connected • tracker unavailable';fail('Camera works, but the tracking engine failed to load. '+errorDetail(e)+'. Check network connection and retry.')}
 }
 function triggerSlot(idx,now){if(now-slots[idx].lastTrigger<600)return;slots[idx].lastTrigger=now;if(state==='playing')jump(idx);if(state==='setup'){const dot=document.querySelectorAll('#statusDots i')[idx];if(dot){dot.classList.add('on');setTimeout(()=>dot.classList.remove('on'),550)}sound(630,.08)}}
@@ -1052,7 +1086,7 @@ function cameraLabels(){
  const count=slots.filter(z=>z.present&&z.controlReady).length;
  if($('#trackingToggle')){$('#trackingToggle').textContent=count+'/'+settings.players;$('#trackingToggle').setAttribute('aria-label','Body tracking: '+count+' of '+settings.players+' players. Show or hide tracked bodies');}
  if($('#cameraLabel'))$('#cameraLabel').textContent=count+' / '+settings.players+' bodies tracked • no zones';
- if($('#cameraBox')?.classList.contains('hidden'))return;
+ if($('#cameraBox')?.classList.contains('hidden')||$('#cameraBox')?.classList.contains('previewParked'))return;
  const vw=video.videoWidth||640,vh=video.videoHeight||480;
  const dw=video.clientWidth||240,dh=video.clientHeight||Math.round(dw*vh/vw);
  const w=Math.max(1,Math.round(dw)),h=Math.max(1,Math.round(dh));
@@ -1079,7 +1113,7 @@ function paintDiag(){
  let el=$('#motionDiag');if(!el||!diagVisible)return;
  const fresh=getMotionFreshnessMs();
  const lines=[
-  `FPS ${renderFps} | Det ${detectFps} (${Math.round(detectDurationMs)}ms) | Fresh ${Math.round(fresh)}ms | Poses ${lastPoseCount} | autoHold ${autoHold}`
+  `FPS ${renderFps} | ${trackingDelegate} | Det ${detectFps} (${Math.round(detectDurationMs)}ms) | Fresh ${Math.round(fresh)}ms | Poses ${lastPoseCount} | autoHold ${autoHold}`
  ];
  for(let i=0;i<slots.length;i++){
   const s=slots[i],p=players[i],g=s.lastGesture;
@@ -1094,7 +1128,7 @@ function stopPlayerTracking(p,s){
  if(p){p.trackingMissing=true;p.cameraSpeed=0;p.cameraDir=0;p.cameraDuck=false;p.motionAt=-Infinity;}
 }
 function trackingFailed(e){
- console.warn('Full-body tracking stopped',e);for(let i=0;i<slots.length;i++)stopPlayerTracking(players[i],slots[i]);stopCamera();
+ console.warn('Full-body tracking stopped',e);if(trackingDelegate==='GPU')preferCpu=true;for(let i=0;i<slots.length;i++)stopPlayerTracking(players[i],slots[i]);stopCamera();
  if(state==='setup'){const guide=$('#setupGuide');if(guide)guide.textContent='Tracking stopped: '+errorDetail(e)+'. Retry camera or use touch.';$('#beginMotion').disabled=true;$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden');return;}
  if(state==='playing'){paused=true;clearManualInput();dialog('<h2>Camera tracking stopped</h2><p>Your stars are safe. Keep playing with touch or return to the menu to retry full-body tracking.</p><button id="resumeTouch" class="primary">Continue with touch</button><button id="trackingHome" class="secondary">Menu</button>');$('#resumeTouch').onclick=()=>{settings.mode='touch';document.querySelectorAll('[data-group="mode"] button').forEach(b=>{b.classList.toggle('selected',b.dataset.value==='touch');b.setAttribute('aria-pressed',String(b.dataset.value==='touch'))});updateLobby();$('#trackingToggle').classList.add('hidden');renderTouch();$('#touch').classList.remove('hidden');paused=false;closeDialog()};$('#trackingHome').onclick=returnMenu;}
 }
@@ -1168,10 +1202,13 @@ function detectPose(now){
 }
 function motionTick(now){
  if(detectRunning||!stream||!motionReady||motionMode!=='pose'||!poseModel||!['setup','playing'].includes(state)||document.hidden)return;
- if(video.readyState<2){if(lastFrameAt&&now-lastFrameAt>12000)trackingFailed(new Error('Camera frame stream stalled'));return;}
- if(video.currentTime===lastVideo){if(lastFrameAt&&now-lastFrameAt>12000)trackingFailed(new Error('Camera frame stream stalled'));return;}
+ if(video.readyState<2||video.currentTime===lastVideo){
+  if(lastFrameAt&&now-lastFrameAt>12000){trackingFailed(new Error('Camera frame stream stalled. Keep the browser visible and retry camera.'));return;}
+  if(lastFrameAt&&now-lastFrameAt>1500&&now-lastVideoRecovery>2000){lastVideoRecovery=now;video.play().catch(()=>{});}
+  return;
+ }
  detectRunning=true;lastFrameAt=now;lastDetect=now;lastVideo=video.currentTime;
  try{detectPose(now)}catch(e){trackingFailed(e)}finally{detectRunning=false}
 }
-if($('#trackingToggle'))$('#trackingToggle').onclick=()=>{const box=$('#cameraBox');box.classList.toggle('hidden');cameraLabels();};
+if($('#trackingToggle'))$('#trackingToggle').onclick=()=>{setCameraPreviewVisible($('#cameraBox').classList.contains('previewParked'));cameraLabels();};
 if($('#diagToggle'))$('#diagToggle').onclick=()=>{diagVisible=!diagVisible;const el=$('#motionDiag');if(el)el.classList.toggle('hidden',!diagVisible);if(diagVisible)paintDiag();};

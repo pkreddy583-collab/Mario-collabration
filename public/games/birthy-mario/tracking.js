@@ -539,3 +539,17 @@ export function motionGesture(s, d, now, standing) {
     marchEnergy: s.marchEnergy || 0,
   };
 }
+
+// Time between inferences, AFTER the prior inference completes. Always give
+// the game renderer time to draw; use modest rates for multiplayer.
+export function inferenceDelay(durationMs, players=1){
+ const duration=clamp(Number.isFinite(durationMs)?durationMs:40,1,600);
+ const target=players>2?10:14;
+ return Math.round(clamp(Math.max(28,duration*.65,1000/target-duration),28,180));
+}
+// Bounded physics catch-up: no single long/stalled frame can tunnel through
+// obstacles, but occasional camera inference need not slow the whole world.
+export function physicsSteps(seconds){
+ let left=clamp(Number.isFinite(seconds)?seconds:0,0,.12);
+ const steps=[];while(left>1e-6){const step=Math.min(1/30,left);steps.push(step);left-=step;}return steps;
+}
