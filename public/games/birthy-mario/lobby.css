@@ -208,3 +208,51 @@ body.tvView.cameraPlaying #notice{top:max(48px,calc(env(safe-area-inset-top) + 4
 body.tvView.cameraPlaying #cameraBox{bottom:max(10px,env(safe-area-inset-bottom));right:max(var(--tv-safe-x),env(safe-area-inset-right));width:min(170px,22vw)}
 @media(max-width:760px){.tv-long{display:none}.tv-button{width:auto;min-width:52px;padding:0 8px;gap:5px}.tv-icon{width:15px;height:11px}.tv-icon:after{width:7px;left:2px}.lobby-header-actions{gap:5px}.tv-steps{font-size:14px}}
 @media(orientation:landscape) and (max-height:530px){.tv-button{min-height:35px;height:35px;padding:4px 9px}.tv-steps{gap:5px;font-size:13px}.tv-panel .lobby-config{padding:10px 14px}.tv-panel .lobby-done{margin-top:8px;min-height:37px}.tv-panel #tvFullscreenStatus{font-size:12px}}
+
+/* V16: choose a control mode once, then play immediately. Camera setup is a
+   small non-blocking dock over the actual game, not a full-screen dialog. */
+.mode-help{font-size:12px;line-height:1.25;margin:6px 0;color:#c9e6f6}
+[data-group="players"] button:disabled{opacity:.3;cursor:default}
+[data-group="mode"] .control-choice{white-space:normal;flex:1;min-height:52px}
+body.cameraPlaying #touch,body.cameraPlaying #mute,body.cameraPlaying #playerCount,body.cameraPlaying #rotationHint{display:none!important}
+body.cameraPlaying #cameraBox:not(.previewParked){width:clamp(100px,19vw,180px);right:max(7px,env(safe-area-inset-right));bottom:max(7px,env(safe-area-inset-bottom));border-radius:9px}
+body.cameraPlaying #cameraBox video{max-height:100px;object-fit:contain}
+body.cameraPlaying #cameraMeta small{font-size:10px;padding:3px}
+#overlay.cameraDock{inset:auto max(7px,env(safe-area-inset-right)) max(7px,env(safe-area-inset-bottom)) auto;width:min(340px,calc(100% - 14px));padding:0;display:block;background:transparent;overflow:visible;z-index:8}
+#overlay.cameraDock .dialog{width:100%;max-height:none;padding:9px;border:1px solid #b5e5ff91;border-radius:12px;background:#102d43ee;color:white;text-align:left;box-shadow:0 4px 15px #00142666;overflow:visible}
+#overlay.cameraDock .dialog strong{font-size:14px;color:white}
+#overlay.cameraDock .dialog p{font-size:12px;line-height:1.3;margin:3px 0;min-height:0;color:#e3f5ff;overflow-wrap:anywhere}
+#overlay.cameraDock .dock-row{display:flex;align-items:center;gap:8px}
+#overlay.cameraDock #cameraPreview:has(#cameraBox.hidden){display:none}
+#overlay.cameraDock #cameraPreview{flex:0 0 100px;min-width:0}
+#overlay.cameraDock #cameraPreview #cameraBox:not(.previewParked){position:relative;inset:auto;width:100%;margin:0;border:1px solid #a5cdf2aa}
+#overlay.cameraDock #cameraPreview #cameraBox video{max-height:75px}
+#overlay.cameraDock .dock-content{flex:1;min-width:0}
+#overlay.cameraDock #statusDots{justify-content:flex-start;margin:5px 0;gap:5px}
+#overlay.cameraDock #statusDots i{width:9px;height:9px}
+#overlay.cameraDock .dock-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;margin-top:4px}
+#overlay.cameraDock .secondary{font-size:12px;min-height:34px;padding:5px 9px;margin:0;background:#315775;color:white;border:1px solid #81abcbaa;border-radius:7px}
+@media(orientation:landscape) and (max-height:530px){[data-group="mode"] .control-choice{min-height:38px;font-size:11px}.mode-help{font-size:10px;margin:3px 0}#overlay.cameraDock{width:min(310px,46vw)}body.cameraPlaying #cameraBox video{max-height:68px}#overlay.cameraDock #cameraPreview{flex-basis:80px}#overlay.cameraDock .dialog p{font-size:11px}}
+body.cameraSetup #pause,body.cameraSetup #trackingToggle,body.cameraSetup #fullscreen{display:none!important}
+
+/* V18: full visible viewport. Let the game camera change horizontal FOV
+   rather than making a letterboxed landscape stage in portrait. */
+html{width:100%;height:100%;overflow:hidden}
+body{position:fixed;inset:0 auto auto 0;width:var(--game-width,100vw);height:var(--game-height,100dvh);max-width:none;max-height:none;margin:0;overflow:hidden}
+canvas#world{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none}
+/* The hand silhouette sits over the game itself; the source video remains
+   rendered for Safari tracking but is nearly invisible during gameplay.
+   Keep the real preview visible during initial camera setup or diagnostics. */
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen){
+ width:clamp(106px,28vw,158px);bottom:max(6px,env(safe-area-inset-bottom));right:max(6px,env(safe-area-inset-right));
+ border:0;background:transparent;box-shadow:none;overflow:visible;border-radius:0;
+}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) video{opacity:.01;max-height:108px;width:100%;object-fit:contain}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) #cameraLabels{background:transparent;filter:drop-shadow(0 2px 2px #102d4388)}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) #cameraMeta{background:transparent;justify-content:flex-end;padding:0;gap:3px}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) #cameraMeta small{border-radius:8px;background:#102d43bd;color:#d9fff3;padding:4px 7px;font-size:11px;line-height:1.1}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) #diagToggle{background:#102d43bd;border:0;font-size:10px;padding:4px 5px}
+@media(orientation:landscape) and (max-height:530px){
+ body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen){width:clamp(88px,15vw,120px)}
+ body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) video{max-height:70px}
+}

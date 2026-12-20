@@ -1,7 +1,7 @@
-import {matchTracks,updateTrack,motionGesture,resetGestures} from './tracking.js';
+import {matchTracks,updateTrack,motionGesture,resetGestures,inferenceDelay,physicsSteps,handSignal,handControl} from './tracking.js?v=20';
 const $=s=>document.querySelector(s);
 const canvas=$('#world'),ctx=canvas.getContext('2d',{alpha:false});
-const settings={level:'meadow',players:2,mode:'touch',speed:'slow',position:'standing',autoRun:'off',tvView:'on',avatars:[16,17,12,4]};
+const settings={level:'meadow',players:2,mode:'touch',cameraType:'pose',speed:'slow',position:'standing',autoRun:'off',tvView:'on',avatars:[16,17,12,4]};
 const palette=['#2588df','#8b5bd2','#38a751','#e35e93'];
 let touchSelection=null,touchOrder=0;const touchInputs=new Map();
 const names=['Blue explorer','Purple adventurer','Green adventurer','Pink adventurer','Nova — Star Princess','Rio — Adventure Hero','Bubbles — Jelly Buddy','Pip — Penguin','Buzz — Bee','Bolt — Beetle','Piper — Plumber','Brik — Block Plumber','Minty — Triceratops','Pebble — Stegosaurus','Milo — Plumber Hero','Sunny — Yellow Repair Hero','Milo — Straw Hat Plumber','Lina — Green Adventurer','Shell Scout — Turtle Ninja','Silk Spark — Web Hero','Amira — Royal Detective','Miko — Mongoose Buddy','Chiko — Mongoose Buddy','Bloo — Blue Puppy'];
@@ -25,6 +25,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(v,b)),lerp=(a,b,t)=>a+(b-a)*t;
 // Match the actual visible iPhone/Safari viewport, including orientation and
 // toolbar changes, without a fixed 16:9 letterbox or a stretched game image.
 const isMobileSafari=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+let cameraUiReady=false;
 function resize(){
  const vv=window.visualViewport;
  const w0=vv?.width||innerWidth,h0=vv?.height||innerHeight;
@@ -32,16 +33,16 @@ function resize(){
  document.documentElement.style.setProperty('--game-width',w0+'px');
  document.documentElement.style.setProperty('--game-height',h0+'px');
  const rect=canvas.getBoundingClientRect(),w=rect.width||w0,h=rect.height||h0;
- dpr=Math.min(devicePixelRatio||1,isMobileSafari?1.5:2);
+ dpr=Math.min(devicePixelRatio||1,isMobileSafari?(settings.mode==='camera'?1.25:1.5):2);
  const bw=Math.max(1,Math.round(w*dpr)),bh=Math.max(1,Math.round(h*dpr));
  if(canvas.width!==bw)canvas.width=bw;if(canvas.height!==bh)canvas.height=bh;
- // Preserve full vertical world height in landscape/TV without stretching or cropping.
- // On narrow portrait viewports, widen view slightly so horizontal playfield stays readable.
- const aspect=w/Math.max(1,h);
- scale=aspect<1.25?Math.min(h/H,w/960):h/H;
+ // Fill the available height in both orientations. The horizontal camera
+ // field of view adapts to the viewport; the ground never leaves a blank band.
+ scale=h/H;
  W=w/scale;
  viewScale=Math.min(1,Math.max(.72,W/1000));
- if(typeof cameraLabels==='function')cameraLabels();
+ // The initial resize runs before camera state is initialized.
+ if(cameraUiReady&&state!=='menu')cameraLabels();
 }
 let resizeTimer=null;
 function scheduleResize(){resize();clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,160);requestAnimationFrame(resize);}
@@ -150,15 +151,33 @@ function renderHeroChoices(){
    return '<button type="button" class="lobby-hero" data-edit-hero="'+i+'" style="--hero-color:'+palette[i]+'" aria-label="Change Player '+(i+1)+' character, '+names[id]+'"><span class="lobby-hero-tag">P'+(i+1)+'</span>'+(src?'<img src="'+src+'" alt="">':'<span style="height:75px"></span>')+'<span class="lobby-hero-name">'+label.name+'</span><span class="lobby-hero-change">Change</span></button>';
  }).join('');
 }
+const handsMode=()=>settings.mode==='camera'&&settings.cameraType==='hands';
+const cameraInstructions=()=>handsMode()?'Back of hand: forward · Palm: back · Flick fingers: jump · ✊ Duck':settings.position==='standing'?'Walk in place · jump · lift knee to kick · duck':'Lean to move · raise a hand to jump · dip to duck';
+function setControlMode(choice){
+ settings.mode=choice==='hands'||choice==='camera'?'camera':choice;
+ settings.cameraType=choice==='hands'?'hands':'pose';
+ settings.tvView=choice==='camera'?'on':'off';
+ if(choice==='hands'){settings.players=1;settings.autoRun='off';}
+ syncModeChoices();renderHeroChoices();updateLobby();
+}
+function syncModeChoices(){
+ const choice=handsMode()?'hands':settings.mode;
+ for(const b of document.querySelectorAll('[data-group="mode"] button')){const on=b.dataset.value===choice;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))}
+ for(const b of document.querySelectorAll('[data-group="players"] button')){const on=Number(b.dataset.value)===settings.players;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on));b.disabled=handsMode()&&b.dataset.value!=='1'}
+}
 function updateLobby(){
  const summary=$('#lobbySummary'),play=$('#play');
- syncTVView();
- if(summary)summary.textContent=(settings.speed[0].toUpperCase()+settings.speed.slice(1))+' speed · '+settings.players+(settings.players===1?' player':' players')+(settings.mode==='camera'?' · '+(settings.position==='standing'?'Standing':'Couch'):'')+(settings.autoRun==='on'?' · Auto-run':'')+(settings.mode==='camera'&&settings.tvView==='on'?' · TV view':'');
+ syncTVView();syncModeChoices();
+ if($('.auto-row'))$('.auto-row').classList.toggle('hidden',handsMode());
+ if(summary)summary.textContent=settings.players+(settings.players===1?' player':' players')+' · '+(handsMode()?'Phone hands':settings.mode==='camera'?(settings.position==='standing'?'TV body':'TV couch'):'Touch')+(settings.autoRun==='on'?' · Auto-run':'');
+ if($('#modeHelp'))$('#modeHelp').textContent=handsMode()?'Right hand: back of hand forward · palm backward · flick jump · fist duck · 3 fingers leap · sideways stop':settings.mode==='camera'?'Stand back so the camera sees all players.':'Use on-screen buttons.';
  if(play&&sprites.heroes&&!play.disabled)play.textContent='Play '+levelNames[settings.level];
 }
 function syncTVView(){
  document.body.classList.toggle('tvView',settings.tvView==='on');
- document.body.classList.toggle('cameraPlaying',state==='playing'&&settings.mode==='camera');
+ document.body.classList.toggle('cameraPlaying',['setup','playing'].includes(state)&&settings.mode==='camera');
+ document.body.classList.toggle('cameraSetup',state==='setup');
+ document.body.classList.toggle('handPlaying',state==='playing'&&handsMode());
  for(const b of document.querySelectorAll('[data-group="tvView"] button')){
   b.classList.toggle('selected',b.dataset.value===settings.tvView);
   b.setAttribute('aria-pressed',String(b.dataset.value===settings.tvView));
@@ -167,9 +186,9 @@ function syncTVView(){
 }
 let screenLock=null,screenLockPending=false;
 async function keepAwake(){
- if(state!=='playing'||settings.tvView!=='on'||document.hidden||!navigator.wakeLock||screenLock||screenLockPending)return;
+ if(state!=='playing'||(settings.tvView!=='on'&&settings.mode!=='camera')||document.hidden||!navigator.wakeLock||screenLock||screenLockPending)return;
  screenLockPending=true;
- try{const lock=await navigator.wakeLock.request('screen');if(state!=='playing'||settings.tvView!=='on'||document.hidden){await lock.release();return}screenLock=lock;lock.addEventListener('release',()=>{if(screenLock===lock)screenLock=null})}catch{}finally{screenLockPending=false}
+ try{const lock=await navigator.wakeLock.request('screen');if(state!=='playing'||(settings.tvView!=='on'&&settings.mode!=='camera')||document.hidden){await lock.release();return}screenLock=lock;lock.addEventListener('release',()=>{if(screenLock===lock)screenLock=null})}catch{}finally{screenLockPending=false}
 }
 function releaseAwake(){if(screenLock){const lock=screenLock;screenLock=null;lock.release().catch(()=>{})}}
 function fullscreenActive(){return !!(document.fullscreenElement||document.webkitFullscreenElement)}
@@ -216,11 +235,7 @@ $('#closeSettingsModal').onclick=$('#doneSettings').onclick=()=>closeLobbyModal(
 $('#lobbyTV').onclick=()=>{syncFullscreen();openLobbyModal('tvModal')};
 $('#closeTVModal').onclick=()=>closeLobbyModal('tvModal');
 $('#tvFullscreen').onclick=toggleFullscreen;
-$('#tvCamera').onclick=()=>{
- settings.mode='camera';settings.tvView='on';
- for(const b of document.querySelectorAll('[data-group="mode"] button')){b.classList.toggle('selected',b.dataset.value==='camera');b.setAttribute('aria-pressed',String(b.dataset.value==='camera'))}
- updateLobby();closeLobbyModal('tvModal');
-};syncTVView();
+$('#tvCamera').onclick=()=>{setControlMode('camera');closeLobbyModal('tvModal');};syncTVView();
 
 for(const id of ['heroModal','settingsModal','tvModal'])$('#'+id).addEventListener('click',e=>{if(e.target.id===id)closeLobbyModal(id)});
 addEventListener('keydown',e=>{if(state!=='menu')return;const modal=[...document.querySelectorAll('.lobby-modal')].find(m=>!m.classList.contains('hidden'));if(!modal)return;
@@ -518,13 +533,13 @@ function renderTouch(){
  }
  touchRoot.append(deck);for(const p of players)refreshPowerControls(p);
 }
-function launch(p,assist=false){if(isWater()){p.vy=-475;p.landed=false;p.coyote=0;p.jumpAt=gameTime;p.jumpBuffer=0;sound(560,.12,'sine');return}p.vy=-(p.wings>0?910:p.grow>0?835:assist?650:790);p.landed=false;p.coyote=0;p.jumpAt=gameTime;p.jumpBuffer=0;if(!assist)sound(435+.05*p.id,0.14,'triangle')}
-function jump(i,assist=false){
+function launch(p,assist=false,kind='normal'){if(isWater()){p.vy=kind==='leap'?-560:kind==='small'?-410:-475;p.landed=false;p.coyote=0;p.jumpAt=gameTime;p.jumpBuffer=0;sound(560,.12,'sine');return}p.vy=-(kind==='leap'?Math.max(960,p.wings>0?1010:0):kind==='small'?650:p.wings>0?910:p.grow>0?835:assist?650:790);p.landed=false;p.coyote=0;p.jumpAt=gameTime;p.jumpBuffer=0;if(!assist)sound(435+.05*p.id,0.14,'triangle')}
+function jump(i,assist=false,kind='normal'){
  if(state!=='playing'||paused||autoHold)return;
  const p=players[i];if(!p||p.duck||p.duckInput||gameTime<p.duckUntil||p.kickTimer>0)return;
- if(isWater()&&gameTime-p.jumpAt>=.24){launch(p,assist);return}
- if((p.landed||p.coyote>0)&&gameTime-p.jumpAt>=.23)launch(p,assist);
- else if(!assist)p.jumpBuffer=.19;
+ if(isWater()&&gameTime-p.jumpAt>=.24){launch(p,assist,kind);return}
+ if((p.landed||p.coyote>0)&&gameTime-p.jumpAt>=.23)launch(p,assist,kind);
+ else if(!assist){p.jumpBuffer=.19;p.bufferedJumpKind=kind;}
 }
 function springBounce(p,o){
  if(p.springLock===o&&p.vy>=0)return false;
@@ -696,17 +711,17 @@ function update(dt){
  elapsed+=dt;gameTime+=dt;updateEnemies(dt);boostTimer=Math.max(0,boostTimer-dt);
  if(tunnelActive&&gameTime>=tunnelUntil){exitTunnel();return}let pendingPortal=null;bursts=bursts.filter(b=>(b.life-=dt)>0);
  caveBlend=lerp(caveBlend,levelPhase==='tunnel'?1:0,Math.min(1,dt*2.7));
- const activeCamPlayers=settings.mode==='camera'&&motionMode==='pose'?players.filter(q=>!q.trackingMissing):players;
+ const activeCamPlayers=settings.mode==='camera'&&motionMode!=='off'?players.filter(q=>!q.trackingMissing):players;
  const spreadGroup=activeCamPlayers.length?activeCamPlayers:players;
  const minX=Math.min(...spreadGroup.map(p=>p.x)),maxX=Math.max(...spreadGroup.map(p=>p.x)),spreadLimit=Math.max(W*.72,260);
  const freshnessMs=getMotionFreshnessMs();
  for(const p of players){
   const standCam=settings.mode==='camera'&&settings.position==='standing';
   const motionAge=performance.now()-(p.motionAt||-Infinity);
-  const freshMotion=settings.mode==='camera'&&motionMode==='pose'&&!p.trackingMissing&&motionAge<=freshnessMs;
+  const freshMotion=settings.mode==='camera'&&motionMode!=='off'&&!p.trackingMissing&&motionAge<=freshnessMs;
   // All modes are input-driven. Never substitute a default movement direction.
   let dir=p.inputDir??(freshMotion?p.cameraDir:0);
-  if(dir)p.autoDir=Math.sign(dir);else if(settings.autoRun==='on'&&(settings.mode!=='camera'||(freshMotion&&!p.trackingMissing)))dir=p.autoDir||1;
+  if(dir)p.autoDir=Math.sign(dir);else if(!handsMode()&&settings.autoRun==='on'&&(settings.mode!=='camera'||(freshMotion&&!p.trackingMissing)))dir=p.autoDir||1;
   p.blockReason='';
   if(settings.mode==='camera'&&p.inputDir===null){
    if(p.trackingMissing)p.blockReason='missing';
@@ -719,7 +734,7 @@ function update(dt){
   if(p.duck||p.kickTimer>0){dir=0;p.jumpBuffer=0;p.blockReason=p.duck?'duck':'kick';}
   if(dir>0&&p.x-minX>spreadLimit&&activeCamPlayers.includes(p)){dir=0;p.blockReason='spread';}
   if(dir<0&&maxX-p.x>spreadLimit&&activeCamPlayers.includes(p)){dir=0;p.blockReason='spread';}
-  const motionFactor=standCam&&motionMode==='pose'&&p.inputDir===null?Math.max(settings.autoRun==='on'?.8:0,p.cameraSpeed):1;
+  const motionFactor=(standCam||handsMode())&&motionMode!=='off'&&p.inputDir===null?Math.max(settings.autoRun==='on'?.8:0,p.cameraSpeed):1;
   const target=(p.stun>0?0:dir)*speed*motionFactor*(boostTimer>0?1.19:1)*(p.haste>0?1.25:1)*(isWater()?.85:1);
   if(p.stun>0)p.blockReason='stun';
   p.vx=target===0?0:lerp(Math.sign(p.vx)===Math.sign(target)?p.vx:0,target,1-Math.exp(-dt*14));
@@ -743,7 +758,7 @@ function update(dt){
    if((o.type==='block'||o.type==='kickbrick')&&p.vy<0&&prevY-head>=o.y+o.h-7&&p.y-head<=o.y+o.h){p.y=o.y+o.h+head;p.vy=65;hitBlock(o,p)}
    if(!o.taken&&p.vy>=0&&prevY<=o.y+12&&p.y>=o.y&&o.y<surface){surface=o.y;landingSpring=o.type==='spring'?o:null}
   }
-  if(p.y>=surface){p.y=surface;p.vy=0;p.landed=true;if(landingSpring&&p.springLock!==landingSpring)springBounce(p,landingSpring);else if(!p.duck&&p.kickTimer===0&&p.jumpBuffer>0&&gameTime-p.jumpAt>=.23)launch(p)}
+  if(p.y>=surface){p.y=surface;p.vy=0;p.landed=true;if(landingSpring&&p.springLock!==landingSpring)springBounce(p,landingSpring);else if(!p.duck&&p.kickTimer===0&&p.jumpBuffer>0&&gameTime-p.jumpAt>=.23)launch(p,false,p.bufferedJumpKind||'normal')}
   p.freeze=Math.max(0,p.freeze-dt);p.haste=Math.max(0,p.haste-dt);p.starPower=Math.max(0,p.starPower-dt);p.shield=Math.max(0,p.shield-dt);p.magnet=Math.max(0,p.magnet-dt);p.wings=Math.max(0,p.wings-dt);p.stun=Math.max(0,p.stun-dt);
   if(p.landed&&Math.abs(p.vx)>70&&Math.random()<dt*5)confetti.push({x:p.x-p.face*35,y:p.y-6,vx:-p.face*45,vy:-30,life:.35,color:isSnow()?'#f5fdff':'#f6efcf',size:6,dust:true});
   for(const o of objects){if(o.taken||Math.abs(o.x-p.x)>200)continue;
@@ -900,79 +915,90 @@ function render(){ctx.setTransform(scale*dpr,0,0,scale*dpr,0,0);background();if(
 }
 let renderFps=60,renderFrameCount=0,renderFpsAt=performance.now();
 function loop(now){
- const dt=Math.min(.04,Math.max(0,(now-last)/1000));last=now;
+ const dt=Math.max(0,(now-last)/1000);last=now;
  renderFrameCount++;if(now-renderFpsAt>=500){renderFps=Math.round(renderFrameCount*1000/(now-renderFpsAt));renderFrameCount=0;renderFpsAt=now;}
- update(dt);render();
+ // Preserve real-time movement across occasional slow frames without oversized physics steps.
+ for(const step of physicsSteps(dt))update(step);
+ render();
  if(diagVisible&&now-lastDiagPaint>200){lastDiagPaint=now;paintDiag();}
  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-function dialog(html){$('#overlay').innerHTML='<div class="dialog">'+html+'</div>';$('#overlay').classList.remove('hidden')}
-function closeDialog(){$('#overlay').classList.add('hidden');$('#overlay').innerHTML=''}
-function startGame(){closeLobbyModal('heroModal',false);closeLobbyModal('settingsModal',false);closeLobbyModal('tvModal',false);reset();state='playing';paused=false;syncTVView();keepAwake();document.body.classList.toggle('touchPlaying',settings.mode==='touch');for(const slot of slots)if(slot.landmarks){resetGestures(slot,{y:slot.y,size:slot.size,l:slot.landmarks},performance.now());slot.controlReady=true;slot.resumeFrames=2;}$('#menu').classList.add('hidden');$('#hud').classList.remove('hidden');$('#touch').classList.toggle('hidden',settings.mode!=='touch');$('#trackingToggle').classList.toggle('hidden',settings.mode!=='camera'||motionMode!=='pose');closeDialog();if(settings.mode==='camera'&&motionReady&&motionMode==='pose'){lastFrameAt=performance.now();scheduleInference(0);}say(settings.mode==='camera'?(isWater()?'Jump gesture to swim up • knee lift to use power':settings.position==='standing'?'Walk in place • jump • lift a knee to kick • duck':'Lean to move • raise a hand to jump • dip to duck'):settings.mode==='keyboard'?'Arrow keys + Space • A/D/W, J/L/U, N/M/P':isWater()?'Swim up with JUMP / SWIM · kick for powers':settings.autoRun==='on'?'Auto-run on · steer left or right · time your jumps':'Move, jump or kick the bricks!');sound(510,.17)}
+function dialog(html){$('#overlay').classList.remove('cameraDock');$('#overlay').innerHTML='<div class="dialog">'+html+'</div>';$('#overlay').classList.remove('hidden')}
+function closeDialog(){$('#overlay').classList.remove('cameraDock');$('#overlay').classList.add('hidden');$('#overlay').innerHTML=''}
+function startGame(){closeLobbyModal('heroModal',false);closeLobbyModal('settingsModal',false);closeLobbyModal('tvModal',false);reset();state='playing';paused=false;if(handsMode()&&slots[0]){slots[0].armed=false;slots[0].shape='neutral';slots[0].candidate=null;slots[0].frames=0;}syncTVView();keepAwake();document.body.classList.toggle('touchPlaying',settings.mode==='touch');for(const slot of slots)if(settings.mode==='camera'&&motionMode==='pose'&&slot.landmarks){resetGestures(slot,{y:slot.y,size:slot.size,l:slot.landmarks},performance.now());slot.controlReady=true;slot.resumeFrames=2;}$('#menu').classList.add('hidden');$('#hud').classList.remove('hidden');$('#touch').classList.toggle('hidden',settings.mode!=='touch');$('#trackingToggle').classList.toggle('hidden',settings.mode!=='camera'||motionMode==='off');closeDialog();if(settings.mode==='camera'&&motionReady&&motionMode!=='off'){lastFrameAt=performance.now();scheduleInference(0);}say(settings.mode==='camera'?cameraInstructions():settings.mode==='keyboard'?'Arrow keys + Space • A/D/W, J/L/U, N/M/P':isWater()?'Swim up with JUMP / SWIM · kick for powers':settings.autoRun==='on'?'Auto-run on · steer left or right · time your jumps':'Move, jump or kick the bricks!');sound(510,.17)}
 function returnMenu(){closeLobbyModal('heroModal',false);closeLobbyModal('settingsModal',false);closeLobbyModal('tvModal',false);clearTouchInputs();document.body.classList.remove('touchPlaying');state='menu';releaseAwake();syncTVView();paused=false;objects=[];players=[];snowballs=[];bursts=[];surfaceSnapshot=null;tunnelActive=false;levelPhase='meadow';worldEnd=levelLengths[settings.level];cameraX=0;elapsed=0;stopCamera();renderHeroChoices();closeDialog();$('#hud').classList.add('hidden');$('#trackingToggle').classList.add('hidden');$('#touch').classList.add('hidden');$('#menu').classList.remove('hidden');$('#notice').classList.add('hidden')}
 function clearManualInput(){clearTouchInputs();for(const p of players){p.inputDir=null;p.duckInput=false;p.duckUntil=-Infinity;p.duck=false;p.duckAmount=0;p.duckScale=1;p.kickTimer=0;p.jumpBuffer=0;p.vx=0;p.cameraDir=0;p.cameraSpeed=0;p.cameraDuck=false;p.motionAt=-Infinity}}
-function pauseGame(){if(state!=='playing')return;clearManualInput();paused=true;dialog('<h2>Taking a break?</h2><p>Your stars are safe.</p><div id="pauseHeroPicks" class="heroChoices">'+heroPickMarkup()+'</div><button id="pauseAuto" class="secondary">Auto-run: '+(settings.autoRun==='on'?'On':'Off')+'</button><button id="pauseTV" class="secondary">TV view: '+(settings.tvView==='on'?'On':'Off')+'</button><button id="pauseSound" class="secondary">Sound: '+(muted?'Off':'On')+'</button><button id="resume" class="primary">Keep playing</button><button id="restart" class="secondary">Restart</button><button id="home" class="secondary">Menu</button>');bindHeroChoices($('#pauseHeroPicks'));$('#resume').onclick=()=>{paused=false;closeDialog();if(settings.mode==='camera'&&motionReady&&motionMode==='pose'){lastFrameAt=performance.now();scheduleInference(0);}};$('#pauseAuto').onclick=()=>{settings.autoRun=settings.autoRun==='on'?'off':'on';$('#pauseAuto').textContent='Auto-run: '+(settings.autoRun==='on'?'On':'Off');syncAutoRun()};$('#pauseSound').onclick=toggleSound;$('#pauseTV').onclick=()=>{settings.tvView=settings.tvView==='on'?'off':'on';syncTVView();if(settings.tvView==='on')keepAwake();else releaseAwake()};$('#restart').onclick=startGame;$('#home').onclick=returnMenu}
+function pauseGame(){if(state!=='playing')return;clearManualInput();paused=true;dialog('<h2>Taking a break?</h2><p>Your stars are safe.</p><div id="pauseHeroPicks" class="heroChoices">'+heroPickMarkup()+'</div><button id="pauseAuto" class="secondary">Auto-run: '+(settings.autoRun==='on'?'On':'Off')+'</button><button id="pauseTV" class="secondary">TV view: '+(settings.tvView==='on'?'On':'Off')+'</button><button id="pauseSound" class="secondary">Sound: '+(muted?'Off':'On')+'</button><button id="resume" class="primary">Keep playing</button><button id="restart" class="secondary">Restart</button><button id="home" class="secondary">Menu</button>');bindHeroChoices($('#pauseHeroPicks'));$('#resume').onclick=()=>{paused=false;if(handsMode()&&slots[0]){slots[0].armed=false;slots[0].candidate=null;slots[0].frames=0;}closeDialog();if(settings.mode==='camera'&&motionReady&&motionMode!=='off'){lastFrameAt=performance.now();scheduleInference(0);}};if(handsMode())$('#pauseAuto').classList.add('hidden');$('#pauseAuto').onclick=()=>{settings.autoRun=settings.autoRun==='on'?'off':'on';$('#pauseAuto').textContent='Auto-run: '+(settings.autoRun==='on'?'On':'Off');syncAutoRun()};$('#pauseSound').onclick=toggleSound;$('#pauseTV').onclick=()=>{settings.tvView=settings.tvView==='on'?'off':'on';syncTVView();if(settings.tvView==='on')keepAwake();else releaseAwake()};$('#restart').onclick=startGame;$('#home').onclick=returnMenu}
 function finish(){clearTouchInputs();document.body.classList.remove('touchPlaying');state='finished';paused=true;releaseAwake();syncTVView();stopCamera();$('#touch').classList.add('hidden');sound(700,.4,'triangle');setTimeout(()=>sound(920,.4,'triangle'),150);dialog('<img class="cake-preview" alt="Aarav birthday cake" src="'+(isSnow()?sprites.winterParty[1].toDataURL('image/png'):'assets/cake.png')+'"><h2>Happy Birthday Aarav!</h2><p>Great teamwork! You collected <b>'+score+' stars</b>.</p><button id="again" class="primary">Play another level</button><button id="finishHome" class="secondary">Main menu</button>');$('#again').onclick=()=>{selectLevel(themes[(themes.indexOf(settings.level)+1)%themes.length]);returnMenu()};$('#finishHome').onclick=returnMenu}
 function syncAutoRun(){document.querySelectorAll('[data-group="autoRun"] button').forEach(b=>{b.classList.toggle('selected',b.dataset.value===settings.autoRun);b.setAttribute('aria-pressed',String(b.dataset.value===settings.autoRun))});updateLobby()}
 function selectLevel(level){
  if(!(level in levelNames))return;settings.level=level;worldEnd=levelLengths[level];applyTheme();
  for(const b of document.querySelectorAll('[data-group="level"] button')){b.classList.toggle('selected',b.dataset.value===level);b.setAttribute('aria-pressed',String(b.dataset.value===level))}updateLobby()
 }
-for(const panel of document.querySelectorAll('[data-group]'))panel.addEventListener('click',e=>{const b=e.target.closest('button[data-value]');if(!b)return;panel.querySelectorAll('button').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-pressed',String(x===b))});const k=panel.dataset.group;settings[k]=k==='players'?Number(b.dataset.value):b.dataset.value;if(k==='players')renderHeroChoices();if(k==='level')selectLevel(b.dataset.value);if(k==='autoRun')syncAutoRun();updateLobby();});
+for(const panel of document.querySelectorAll('[data-group]'))panel.addEventListener('click',e=>{const b=e.target.closest('button[data-value]');if(!b)return;panel.querySelectorAll('button').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-pressed',String(x===b))});const k=panel.dataset.group;if(k==='mode'){setControlMode(b.dataset.value);return;}settings[k]=k==='players'?Number(b.dataset.value):b.dataset.value;if(k==='players')renderHeroChoices();if(k==='level')selectLevel(b.dataset.value);if(k==='autoRun')syncAutoRun();updateLobby();});
 $('#play').onclick=async()=>{if(!sprites.heroes)return;sound(500,.12);if(settings.mode==='camera')await setupCamera();else startGame()};
 function toggleSound(){muted=!muted;$('#mute').textContent=muted?'×♪':'♪';$('#mute').setAttribute('aria-pressed',String(muted));if($('#pauseSound'))$('#pauseSound').textContent='Sound: '+(muted?'Off':'On')}
 $('#pause').onclick=pauseGame;$('#mute').onclick=toggleSound;$('#fullscreen').onclick=toggleFullscreen;
 const keyDirections={arrowleft:[0,-1],arrowright:[0,1],a:[1,-1],d:[1,1],j:[2,-1],l:[2,1],n:[3,-1],m:[3,1]};
 const jumpKeys={' ':0,arrowup:0,w:1,u:2,p:3};const kickKeys={arrowdown:0,s:1,k:2,o:3};const duckKeys={shift:0,q:1,i:2,b:3};
-addEventListener('keydown',e=>{const key=e.key.toLowerCase();if(state!=='playing'||e.target?.tagName==='SELECT')return;if(key in keyDirections||key in jumpKeys||key in kickKeys||key in duckKeys||key==='escape')e.preventDefault();if(key in keyDirections&&!paused){const [i,dir]=keyDirections[key];if(players[i]){players[i].inputDir=dir;players[i].autoDir=dir}}if(!paused&&key in duckKeys&&players[duckKeys[key]])players[duckKeys[key]].duckInput=true;if(e.repeat)return;if(key==='escape'){if(paused){paused=false;closeDialog()}else pauseGame()}else if(key in jumpKeys)jump(jumpKeys[key]);else if(key in kickKeys)kick(kickKeys[key])});
+addEventListener('keydown',e=>{const key=e.key.toLowerCase();if(state!=='playing'||e.target?.tagName==='SELECT'||(settings.mode==='camera'&&key!=='escape'))return;if(key in keyDirections||key in jumpKeys||key in kickKeys||key in duckKeys||key==='escape')e.preventDefault();if(key in keyDirections&&!paused){const [i,dir]=keyDirections[key];if(players[i]){players[i].inputDir=dir;players[i].autoDir=dir}}if(!paused&&key in duckKeys&&players[duckKeys[key]])players[duckKeys[key]].duckInput=true;if(e.repeat)return;if(key==='escape'){if(paused){paused=false;closeDialog()}else pauseGame()}else if(key in jumpKeys)jump(jumpKeys[key]);else if(key in kickKeys)kick(kickKeys[key])});
 addEventListener('keyup',e=>{const key=e.key.toLowerCase();if(key in duckKeys&&players[duckKeys[key]])players[duckKeys[key]].duckInput=false;if(key in keyDirections){const [i,dir]=keyDirections[key];if(players[i]?.inputDir===dir)players[i].inputDir=null}});
 for(const type of ['contextmenu','selectstart','dragstart','gesturestart'])document.addEventListener(type,e=>{if(settings.mode==='touch'&&state==='playing'&&!paused&&e.cancelable)e.preventDefault();},{passive:false});
 addEventListener('blur',clearManualInput);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseAwake();if(state==='playing'){clearManualInput();if(!paused)pauseGame()}}else{lastFrameAt=performance.now();keepAwake();if(settings.mode==='camera'&&motionReady&&motionMode==='pose'&&['setup','playing'].includes(state))scheduleInference(0);}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseAwake();stopInferenceLoop();if(state==='playing'){clearManualInput();if(!paused)pauseGame()}}else{lastFrameAt=performance.now();last=lastFrameAt;keepAwake();if(settings.mode==='camera'&&motionReady&&motionMode!=='off'&&['setup','playing'].includes(state)){video.play().catch(()=>{});scheduleInference(0);}}});
 
 // Camera input is opt-in. Video is processed on device, not recorded.
 const video=$('#camera');let stream=null,poseModel=null,motionMode='off',lastDetect=0,lastVideo=-1,motionReady=false,slots=[],missSince=0,autoHold=false,registered=false,cameraAttempt=0,lastFrameAt=0,detectedCount=0,detectedStable=0;
-let inferenceTimer=null,rvfcId=null,detectRunning=false,detectDurationMs=85,lastPoseCount=0,lastMatchMargins=[],diagVisible=false,lastDiagPaint=0,detectFps=0,detectCountWindow=0,detectFpsAt=performance.now();
+cameraUiReady=true;
+let lastVideoRecovery=0,trackingDelegate='CPU',preferCpu=false;
+let inferenceTimer=null,detectRunning=false,detectDurationMs=85,lastPoseCount=0,lastMatchMargins=[],diagVisible=false,lastDiagPaint=0,detectFps=0,detectCountWindow=0,detectFpsAt=performance.now();
 function getMotionFreshnessMs(){return clamp(Math.max(600,detectDurationMs*3.2+240),600,1500);}
 const scratch=document.createElement('canvas');scratch.width=160;scratch.height=100;const sample=scratch.getContext('2d',{willReadFrequently:true});let enrollmentFrames=0;
 function stopInferenceLoop(){
  if(inferenceTimer!==null){clearTimeout(inferenceTimer);inferenceTimer=null;}
- if(rvfcId!==null&&video?.cancelVideoFrameCallback){try{video.cancelVideoFrameCallback(rvfcId);}catch{}rvfcId=null;}
  detectRunning=false;
 }
+// The old video-frame callback bypassed its own delay and could stop forever
+// when an iPhone hid the video. A single timer always yields to rendering,
+// polls for fresh frames and remains a watchdog even if callbacks stall.
 function scheduleInference(delayMs=0){
- if(inferenceTimer!==null||rvfcId!==null||!stream||!motionReady||motionMode!=='pose'||!poseModel)return;
+ if(inferenceTimer!==null||!stream||!motionReady||motionMode==='off'||!poseModel||document.hidden)return;
  const run=()=>{
-  inferenceTimer=null;rvfcId=null;
-  if(!stream||!motionReady||motionMode!=='pose'||!poseModel)return;
-  const now=performance.now();
-  if(['setup','playing'].includes(state)&&!document.hidden&&!paused){
-   motionTick(now);
-  }
-  const gap=Math.max(24,Math.min(110,Math.round(detectDurationMs*0.55)));
-  if(video.requestVideoFrameCallback&&!document.hidden&&state!=='menu'){
-   rvfcId=video.requestVideoFrameCallback(()=>{rvfcId=null;scheduleInference(0);});
-  }else{
-   inferenceTimer=setTimeout(()=>scheduleInference(0),gap);
-  }
+  inferenceTimer=null;
+  if(!stream||!motionReady||motionMode==='off'||!poseModel||document.hidden)return;
+  if(['setup','playing'].includes(state)&&!paused)motionTick(performance.now());else if(paused)lastFrameAt=performance.now();
+  if(stream&&motionReady&&!document.hidden) scheduleInference(paused?180:inferenceDelay(detectDurationMs,settings.players));
  };
  inferenceTimer=setTimeout(run,delayMs);
 }
-function stopCamera(){stopInferenceLoop();cameraAttempt++;const old=stream;stream=null;if(old)old.getTracks().forEach(t=>t.stop());video.pause();video.srcObject=null;motionReady=false;motionMode='off';autoHold=false;registered=false;enrollmentFrames=0;detectedCount=0;detectedStable=0;lastVideo=-1;lastDetect=0;lastFrameAt=0;const box=$('#cameraBox');box.classList.add('hidden');if(box.parentElement!==document.body)document.body.insertBefore(box,$('#overlay'));const labels=$('#cameraLabels');labels?.getContext('2d').clearRect(0,0,labels.width,labels.height);if(poseModel){try{poseModel.close()}catch{}poseModel=null}}
+function setCameraPreviewVisible(show){
+ const box=$('#cameraBox');
+ // Keep the active video rendered at a tiny size rather than display:none.
+ // Safari may stop delivering frames to a fully hidden video.
+ box.classList.remove('hidden');box.classList.toggle('previewParked',!show);
+ box.setAttribute('aria-hidden',String(!show));box.inert=!show;
+}
+function stopCamera(){stopInferenceLoop();cameraAttempt++;const old=stream;stream=null;if(old)old.getTracks().forEach(t=>t.stop());video.pause();video.srcObject=null;motionReady=false;motionMode='off';autoHold=false;registered=false;enrollmentFrames=0;detectedCount=0;detectedStable=0;lastVideo=-1;lastDetect=0;lastFrameAt=0;lastVideoRecovery=0;detectDurationMs=40;detectFps=0;detectCountWindow=0;const box=$('#cameraBox');box.classList.remove('previewParked');box.classList.add('hidden');box.inert=false;box.setAttribute('aria-hidden','true');if(box.parentElement!==document.body)document.body.insertBefore(box,$('#overlay'));const labels=$('#cameraLabels');labels?.getContext('2d').clearRect(0,0,labels.width,labels.height);if(poseModel){try{poseModel.close()}catch{}poseModel=null}}
 
 function setMotionSlots(){slots=Array.from({length:settings.players},(_,i)=>({slotIndex:i,x:0,y:0,size:.18,armed:true,present:false,registered:false,lastSeen:0,lastTrigger:0,direction:0,missFrames:0,lastGesture:null}));enrollmentFrames=0;detectedCount=0;detectedStable=0;missSince=0;autoHold=false;registered=false}
 function setupScreen(){
- dialog('<h2>Camera play</h2><p id="setupText">Stand anywhere in view. Make sure the camera can see each player from head to feet, or upper body in couch mode.</p><div id="cameraPreview"></div><div id="statusDots">'+Array.from({length:settings.players},()=>'<i></i>').join('')+'</div><div id="cameraHeroPicks" class="heroChoices">'+heroPickMarkup()+'</div><p class="camera-guide" id="setupGuide" role="status" aria-live="polite">Requesting camera access…</p><button id="useDetectedPlayers" class="secondary hidden"></button><button id="testTracking" class="secondary hidden">Check tracking engine</button><button id="beginMotion" class="primary" disabled>Start game</button><button id="retryTracking" class="secondary hidden">Retry camera</button><button id="resetTracking" class="secondary hidden">Reassign players</button><button id="fallbackToTouch" class="secondary">Use touch instead</button><button id="cancelMotion" class="secondary">Cancel</button>');
- bindHeroChoices($('#cameraHeroPicks'));
- const box=$('#cameraBox');$('#cameraPreview').appendChild(box);
- $('#useDetectedPlayers').onclick=()=>{if(!motionReady||registered||detectedCount<1||detectedCount>=settings.players)return;settings.players=detectedCount;document.querySelectorAll('[data-group="players"] button').forEach(b=>{const selected=Number(b.dataset.value)===settings.players;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected))});renderHeroChoices();updateLobby();setMotionSlots();$('#statusDots').innerHTML=Array.from({length:settings.players},()=>'<i></i>').join('');$('#cameraHeroPicks').innerHTML=heroPickMarkup();bindHeroChoices($('#cameraHeroPicks'));$('#useDetectedPlayers').classList.add('hidden');$('#setupGuide').textContent='Calibrating players…';};
- $('#testTracking').onclick=async()=>{const b=$('#testTracking'),guide=$('#setupGuide'),id=cameraAttempt;b.disabled=true;guide.textContent='Checking the tracking engine; this may take up to 60 seconds…';try{const m=await loadTrackingModel(id);if(m)m.close();if(id===cameraAttempt&&state==='setup')guide.textContent='Tracking engine loaded successfully. The remaining issue is camera access; allow the camera in your browser and retry.';}catch(e){if(id===cameraAttempt&&state==='setup')guide.textContent='Tracking engine could not load: '+errorDetail(e)+'. Check your network or try Safari.';}finally{if(id===cameraAttempt&&b.isConnected)b.disabled=false}};
- $('#fallbackToTouch').onclick=()=>{stopCamera();settings.mode='touch';document.querySelectorAll('[data-group="mode"] button').forEach(b=>{b.classList.toggle('selected',b.dataset.value==='touch');b.setAttribute('aria-pressed',String(b.dataset.value==='touch'))});updateLobby();startGame()};
+ dialog('<div class="dock-row"><div id="cameraPreview"></div><div class="dock-content"><strong>'+ (handsMode()?'Hand camera':'Body camera')+'</strong><p id="setupText">'+(handsMode()?'Show the back of your right hand, fingers up.':'Keep all players in view.')+'</p><p class="camera-guide" id="setupGuide" role="status" aria-live="polite">Connecting camera…</p><div id="statusDots">'+Array.from({length:settings.players},()=>'<i></i>').join('')+'</div></div></div><div class="dock-actions"><button id="useDetectedPlayers" class="secondary hidden"></button><button id="testTracking" class="secondary hidden">Check tracker</button><button id="retryTracking" class="secondary hidden">Retry</button><button id="resetTracking" class="hidden">Reassign</button><button id="cancelMotion" class="secondary">Menu</button></div>');
+ $('#overlay').classList.add('cameraDock');
+ $('#cameraPreview').appendChild($('#cameraBox'));
+ $('#useDetectedPlayers').onclick=()=>{if(!motionReady||registered||detectedCount<1||detectedCount>=settings.players)return;settings.players=detectedCount;renderHeroChoices();updateLobby();reset();setMotionSlots();$('#statusDots').innerHTML=Array.from({length:settings.players},()=>'<i></i>').join('');$('#useDetectedPlayers').classList.add('hidden');$('#setupGuide').textContent='Finding players…'};
+ $('#testTracking').onclick=async()=>{const b=$('#testTracking'),guide=$('#setupGuide'),id=cameraAttempt;b.disabled=true;guide.textContent='Checking the tracking engine…';try{const m=await loadTrackingModel(id);if(m)m.close();if(id===cameraAttempt&&state==='setup')guide.textContent='Tracker loaded. Retry camera access.';}catch(e){if(id===cameraAttempt&&state==='setup')guide.textContent='Tracker could not load: '+errorDetail(e);}finally{if(id===cameraAttempt&&b.isConnected)b.disabled=false}};
  $('#cancelMotion').onclick=returnMenu;
  $('#retryTracking').onclick=setupCamera;
- $('#resetTracking').onclick=()=>{setMotionSlots();$('#useDetectedPlayers').classList.add('hidden');$('#beginMotion').disabled=true;$('#resetTracking').classList.add('hidden');$('#setupGuide').textContent='Stand comfortably anywhere in view. Finding each player…';document.querySelectorAll('#statusDots i').forEach(d=>d.classList.remove('on'));};
- $('#beginMotion').onclick=()=>{if(!motionReady||motionMode!=='pose'||!registered||slots.some(s=>!s.controlReady))return;const box=$('#cameraBox');document.body.insertBefore(box,$('#overlay'));startGame();box.classList.add('hidden');say(settings.position==='standing'?'Walk in place • jump • knee lift to kick • duck':'Lean to move • hand up to jump • dip to duck',3000)};
+ $('#resetTracking').onclick=()=>{setMotionSlots();$('#setupGuide').textContent='Finding players…'};
+}
+function beginCameraWhenReady(){
+ // Do not route automatic startup through a disabled or hidden DOM button.
+ if(state!=='setup'||!motionReady||!registered||slots.length!==settings.players||!slots.every(s=>s.controlReady&&s.present))return false;
+ document.body.insertBefore($('#cameraBox'),$('#overlay'));
+ startGame();
+ setCameraPreviewVisible(true);
+ return true;
 }
 function errorDetail(e){return String(e?.name||'Error')+(e?.message?': '+String(e.message).slice(0,145):'')}
 function cameraErrorMessage(e,phase){
@@ -985,31 +1011,58 @@ function cameraErrorMessage(e,phase){
  return 'Camera could not start: '+errorDetail(e)+'. Open the game directly in Safari or Chrome, then retry.';
 }
 async function loadTrackingModel(attempt){
- const url='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
- let expired=false,timer;
- const task=(async()=>{const mod=await import(url+'/vision_bundle.mjs');const resolver=await mod.FilesetResolver.forVisionTasks(url+'/wasm');const m=await mod.PoseLandmarker.createFromOptions(resolver,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'CPU'},runningMode:'VIDEO',numPoses:Math.min(4,settings.players+1),minPoseDetectionConfidence:.4,minPosePresenceConfidence:.4,minTrackingConfidence:.4});if(expired||attempt!==cameraAttempt||state!=='setup'){m.close();return null}return m;})();
- try{return await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(new Error('Tracking model timed out after 60 seconds'))},60000)})])}finally{clearTimeout(timer)}
+ const sources=['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21','https://unpkg.com/@mediapipe/tasks-vision@0.10.21'];
+ const active=()=>attempt===cameraAttempt&&state==='setup';
+ const status=message=>{if(active()&&$('#setupGuide'))$('#setupGuide').textContent=message};
+ let lastError;
+ for(const [i,url] of sources.entries()){
+  if(!active())return null;
+  let cancelled=false,timer;
+  const valid=()=>!cancelled&&active();
+  const task=(async()=>{
+   status(i?'Primary tracking download failed. Trying backup…':'Loading tracking engine…');
+   const mod=await import(url+'/vision_bundle.mjs');if(!valid())return null;
+   status('Loading camera processing runtime…');
+   const resolver=await mod.FilesetResolver.forVisionTasks(url+'/wasm');if(!valid())return null;
+   // CPU is conservative on iOS. Other browsers can try GPU with CPU fallback.
+   const delegates=isMobileSafari||preferCpu?['CPU']:['GPU','CPU'];
+   for(const delegate of delegates){
+    if(!valid())return null;
+    status('Loading '+(handsMode()?'hand':'body')+' tracking…');
+    try{
+     const model=handsMode()?await mod.HandLandmarker.createFromOptions(resolver,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate},runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.45,minHandPresenceConfidence:.45,minTrackingConfidence:.45}):await mod.PoseLandmarker.createFromOptions(resolver,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate},runningMode:'VIDEO',numPoses:Math.max(1,Math.min(4,settings.players)),minPoseDetectionConfidence:.4,minPosePresenceConfidence:.4,minTrackingConfidence:.4,outputSegmentationMasks:false});
+     if(!valid()){model.close();return null;}
+     trackingDelegate=delegate;return model;
+    }catch(e){lastError=e;if(delegate==='CPU')throw e;}
+   }
+   return null;
+  })();
+  try{const model=await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>{cancelled=true;reject(new Error('Tracking download timed out'))},28000)})]);if(model)return model;if(!active())return null;}
+  catch(e){lastError=e;console.warn('Tracking source '+(i+1)+' failed: '+errorDetail(e));}
+  finally{cancelled=true;clearTimeout(timer);}
+ }
+ throw lastError||new Error('Tracking model unavailable');
 }
 async function setupCamera(){
- stopCamera();state='setup';setupScreen();setMotionSlots();
+ stopCamera();state='setup';paused=false;syncTVView();reset();$('#menu').classList.add('hidden');$('#hud').classList.remove('hidden');$('#touch').classList.add('hidden');$('#trackingToggle').classList.add('hidden');setupScreen();setMotionSlots();resize();
  const attempt=cameraAttempt,active=()=>attempt===cameraAttempt&&state==='setup',guide=()=>$('#setupGuide');
- const fail=(message)=>{if(!active())return;guide().textContent=message;$('#beginMotion').disabled=true;$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden')};
+ const fail=(message)=>{if(!active())return;guide().textContent=message;$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden')};
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){fail('Camera is not supported in this browser or embedded preview. Open the game directly in Safari or Chrome, then grant camera permission.');return}
  let phase='permission';
  try{
-  let capture;try{capture=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}}})}
+  let capture;try{capture=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:settings.players===1?480:640},height:{ideal:settings.players===1?360:480},frameRate:{ideal:15,max:20}}})}
   catch(e){if(e?.name!=='OverconstrainedError')throw e;capture=await navigator.mediaDevices.getUserMedia({audio:false,video:true})}
   if(!active()){capture.getTracks().forEach(t=>t.stop());return}
-  stream=capture;phase='play';const box=$('#cameraBox');box.classList.remove('hidden');$('#cameraLabel').textContent='Camera starting…';video.muted=true;video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');video.srcObject=capture;
+  stream=capture;phase='play';setCameraPreviewVisible(true);$('#cameraLabel').textContent='Camera starting…';video.muted=true;video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');video.srcObject=capture;
   let playTimer;
   try{await Promise.race([video.play(),new Promise((_,reject)=>{playTimer=setTimeout(()=>reject(new Error('Video start timed out')),12000)})])}finally{clearTimeout(playTimer)}
   if(!active())return;
-  lastFrameAt=performance.now();$('#cameraLabel').textContent='Camera connected';guide().textContent='Camera connected. Loading full-body tracking…';
+  lastFrameAt=performance.now();lastVideoRecovery=0;$('#cameraLabel').textContent='Camera connected';guide().textContent='Camera connected. Loading motion tracking…';
   for(const track of capture.getVideoTracks())track.addEventListener('ended',()=>{if(stream===capture&&['setup','playing'].includes(state))trackingFailed(new Error('Camera disconnected or permission removed'))},{once:true});
  }catch(e){if(!active())return;console.warn('Camera startup failed: '+errorDetail(e));const old=stream;stream=null;if(old)old.getTracks().forEach(t=>t.stop());video.srcObject=null;$('#cameraBox').classList.add('hidden');fail(cameraErrorMessage(e,phase));return}
  try{
   const model=await loadTrackingModel(attempt);if(!active()){model?.close();return}if(!model)throw new Error('Model unavailable');
-  poseModel=model;motionMode='pose';motionReady=true;lastFrameAt=performance.now();guide().textContent='Tracking ready. Finding players…';$('#cameraLabel').textContent='Player tracking • local';scheduleInference(0);
+  poseModel=model;motionMode=handsMode()?'hands':'pose';motionReady=true;lastFrameAt=performance.now();guide().textContent=handsMode()?'Show your right hand near the camera.':'Finding players…';$('#cameraLabel').textContent='Player tracking • '+trackingDelegate+' • local';detectDurationMs=40;detectFpsAt=performance.now();scheduleInference(0);
  }catch(e){if(!active())return;console.warn('Full-body model unavailable: '+errorDetail(e));motionMode='off';motionReady=false;$('#cameraLabel').textContent='Camera connected • tracker unavailable';fail('Camera works, but the tracking engine failed to load. '+errorDetail(e)+'. Check network connection and retry.')}
 }
 function triggerSlot(idx,now){if(now-slots[idx].lastTrigger<600)return;slots[idx].lastTrigger=now;if(state==='playing')jump(idx);if(state==='setup'){const dot=document.querySelectorAll('#statusDots i')[idx];if(dot){dot.classList.add('on');setTimeout(()=>dot.classList.remove('on'),550)}sound(630,.08)}}
@@ -1050,26 +1103,35 @@ function poseDescriptor(l,data){
 function cameraLabels(){
  const c=$('#cameraLabels');if(!c)return;
  const count=slots.filter(z=>z.present&&z.controlReady).length;
- if($('#trackingToggle')){$('#trackingToggle').textContent=count+'/'+settings.players;$('#trackingToggle').setAttribute('aria-label','Body tracking: '+count+' of '+settings.players+' players. Show or hide tracked bodies');}
- if($('#cameraLabel'))$('#cameraLabel').textContent=count+' / '+settings.players+' bodies tracked • no zones';
- if($('#cameraBox')?.classList.contains('hidden'))return;
+ if($('#trackingToggle')){$('#trackingToggle').textContent=count+'/'+settings.players;$('#trackingToggle').setAttribute('aria-label','Tracking: '+count+' of '+settings.players+'. Show or hide camera preview');}
+ if($('#cameraLabel')){
+  const g=slots[0]?.lastGesture,shape=slots[0]?.shape;
+  const action=!count?'Show palm':g?.flick?'Finger flick · Jump':shape==='jump'?'V · Small jump':shape==='leap'?'3 · Leap':shape==='kick'?'Pinch · Kick':g?.duck?'Fist · Duck':g?.direction<0?'Palm · Back':g?.direction>0?'Hand · Forward':'Stop';
+  $('#cameraLabel').textContent=handsMode()?(count?'Hand ✓ · '+action:action):count+'/'+settings.players+' players tracked';
+ }
+ if($('#cameraBox')?.classList.contains('hidden')||$('#cameraBox')?.classList.contains('previewParked'))return;
  const vw=video.videoWidth||640,vh=video.videoHeight||480;
  const dw=video.clientWidth||240,dh=video.clientHeight||Math.round(dw*vh/vw);
  const w=Math.max(1,Math.round(dw)),h=Math.max(1,Math.round(dh));
  if(c.width!==w||c.height!==h){c.width=w;c.height=h}
  c.style.width=w+'px';c.style.height=h+'px';
  const a=c.getContext('2d');a.clearRect(0,0,w,h);
- if(motionMode!=='pose')return;
+ if(motionMode==='off')return;
  // Align skeleton coordinates to actual displayed video rectangle (contain/cover safe).
  const fit=getComputedStyle(video).objectFit||'contain';
  const scaleX=w/vw,scaleY=h/vh,s=fit==='cover'?Math.max(scaleX,scaleY):Math.min(scaleX,scaleY);
  const drawW=vw*s,drawH=vh*s,offX=(w-drawW)/2,offY=(h-drawH)/2;
  const projX=nx=>offX+(1-nx)*drawW,projY=ny=>offY+ny*drawH;
- const bones=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+ const bones=motionMode==='hands'?[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]]:[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
  for(let i=0;i<slots.length;i++){
   const z=slots[i],l=z.landmarks;if(!z.present||!l)continue;
-  a.strokeStyle=palette[i];a.lineWidth=2.5;a.globalAlpha=z.controlReady?.92:.45;a.lineCap='round';
+  const handOverlay=motionMode==='hands'&&state==='playing';
+  a.strokeStyle=handOverlay?'#7dffda':palette[i];a.lineWidth=handOverlay?3:2.5;a.globalAlpha=z.controlReady?.96:.45;a.lineCap='round';if(handOverlay){a.shadowColor='#102d43';a.shadowBlur=3}
   for(const [j,k] of bones)if(confidence(l[j])&&confidence(l[k])){a.beginPath();a.moveTo(projX(l[j].x),projY(l[j].y));a.lineTo(projX(l[k].x),projY(l[k].y));a.stroke()}
+  if(handOverlay){
+   a.fillStyle='#d4fff2';for(const pt of l){if(!confidence(pt))continue;a.beginPath();a.arc(projX(pt.x),projY(pt.y),2,0,Math.PI*2);a.fill()}
+   a.shadowBlur=0;a.globalAlpha=1;continue;
+  }
   a.globalAlpha=1;const x=projX(1-z.x),y=Math.max(12,projY(z.shoulderY??z.y)-14);
   a.fillStyle=palette[i];a.beginPath();if(a.roundRect)a.roundRect(x-13,y-10,26,20,6);else a.rect(x-13,y-10,26,20);a.fill();
   a.fillStyle='white';a.font='bold 11px sans-serif';a.textAlign='center';a.fillText('P'+(i+1),x,y+4);
@@ -1079,7 +1141,7 @@ function paintDiag(){
  let el=$('#motionDiag');if(!el||!diagVisible)return;
  const fresh=getMotionFreshnessMs();
  const lines=[
-  `FPS ${renderFps} | Det ${detectFps} (${Math.round(detectDurationMs)}ms) | Fresh ${Math.round(fresh)}ms | Poses ${lastPoseCount} | autoHold ${autoHold}`
+  `FPS ${renderFps} | ${trackingDelegate} | Det ${detectFps} (${Math.round(detectDurationMs)}ms) | Fresh ${Math.round(fresh)}ms | Poses ${lastPoseCount} | autoHold ${autoHold}`
  ];
  for(let i=0;i<slots.length;i++){
   const s=slots[i],p=players[i],g=s.lastGesture;
@@ -1094,9 +1156,27 @@ function stopPlayerTracking(p,s){
  if(p){p.trackingMissing=true;p.cameraSpeed=0;p.cameraDir=0;p.cameraDuck=false;p.motionAt=-Infinity;}
 }
 function trackingFailed(e){
- console.warn('Full-body tracking stopped',e);for(let i=0;i<slots.length;i++)stopPlayerTracking(players[i],slots[i]);stopCamera();
- if(state==='setup'){const guide=$('#setupGuide');if(guide)guide.textContent='Tracking stopped: '+errorDetail(e)+'. Retry camera or use touch.';$('#beginMotion').disabled=true;$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden');return;}
- if(state==='playing'){paused=true;clearManualInput();dialog('<h2>Camera tracking stopped</h2><p>Your stars are safe. Keep playing with touch or return to the menu to retry full-body tracking.</p><button id="resumeTouch" class="primary">Continue with touch</button><button id="trackingHome" class="secondary">Menu</button>');$('#resumeTouch').onclick=()=>{settings.mode='touch';document.querySelectorAll('[data-group="mode"] button').forEach(b=>{b.classList.toggle('selected',b.dataset.value==='touch');b.setAttribute('aria-pressed',String(b.dataset.value==='touch'))});updateLobby();$('#trackingToggle').classList.add('hidden');renderTouch();$('#touch').classList.remove('hidden');paused=false;closeDialog()};$('#trackingHome').onclick=returnMenu;}
+ console.warn('Motion tracking stopped',e);if(trackingDelegate==='GPU')preferCpu=true;for(let i=0;i<slots.length;i++)stopPlayerTracking(players[i],slots[i]);stopCamera();
+ if(state==='setup'){const guide=$('#setupGuide');if(guide)guide.textContent='Tracking stopped: '+errorDetail(e);$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden');return;}
+ if(state==='playing'){paused=true;clearManualInput();dialog('<strong>Camera disconnected</strong><p>Retry starts a new round.</p><div class="dock-actions"><button id="retryRound" class="secondary">Retry</button><button id="trackingHome" class="secondary">Menu</button></div>');$('#overlay').classList.add('cameraDock');$('#retryRound').onclick=setupCamera;$('#trackingHome').onclick=returnMenu;}
+}
+function detectHand(now){
+ const t0=performance.now(),result=poseModel.detectForVideo(video,now);
+ detectDurationMs=lerp(detectDurationMs,clamp(performance.now()-t0,10,600),.28);
+ detectCountWindow++;if(now-detectFpsAt>=1000){detectFps=Math.round(detectCountWindow*1000/(now-detectFpsAt));detectCountWindow=0;detectFpsAt=now;}
+ const l=result.landmarks?.[0],signal=handSignal(l,(video.videoWidth||640)/(video.videoHeight||480)),s=slots[0],p=players[0];
+ if(!s)return;
+ lastPoseCount=signal?1:0;
+ if(!signal){handControl(s,null,now);s.present=false;s.controlReady=false;s.resumeFrames=0;if(p){p.cameraDir=0;p.cameraSpeed=0;p.cameraDuck=false;p.trackingMissing=true;p.motionAt=-Infinity;}if(state==='setup'){$('#setupGuide').textContent='Show your right hand near the camera.';$('#statusDots i')?.classList.remove('on')}cameraLabels();return;}
+ s.present=true;s.landmarks=l;s.x=signal.x;s.y=signal.y;s.shoulderY=signal.y;s.lastSeen=now;s.resumeFrames=(s.resumeFrames||0)+1;
+ const gesture=handControl(s,signal,now);s.lastGesture=gesture;
+ if(s.resumeFrames>=3){s.controlReady=true;s.registered=true;registered=true;}
+ if(state==='setup'){
+   $('#setupGuide').textContent=s.controlReady?'Hand found!':'Recognising hand…';$('#statusDots i')?.classList.toggle('on',s.controlReady);
+   cameraLabels();beginCameraWhenReady();return;
+ }
+ if(p&&s.controlReady){p.trackingMissing=false;p.cameraDir=gesture.direction;p.cameraSpeed=gesture.walkStrength;p.cameraDuck=gesture.duck;p.motionAt=performance.now();if(gesture.jump||gesture.leap){if(!p.duckInput&&gameTime>=p.duckUntil)p.duck=false;jump(0,false,gesture.leap?'leap':'small')}if(gesture.kick)kick(0);}
+ cameraLabels();
 }
 function detectPose(now){
  const t0=performance.now();
@@ -1119,14 +1199,14 @@ function detectPose(now){
    enrollmentFrames=enough?enrollmentFrames+1:0;
    if(!enough||enrollmentFrames<3){
      if(state==='setup'&&$('#setupGuide'))$('#setupGuide').textContent=detected.length>slots.length?'Only the '+slots.length+' players should be in view during registration. Others can step in after that.':'Recognising '+Math.min(detected.length,slots.length)+' of '+slots.length+' bodies. Stand comfortably anywhere.';
-     document.querySelectorAll('#statusDots i').forEach((dot,i)=>dot.classList.toggle('on',enough&&i<detected.length));return;
+     document.querySelectorAll('#statusDots i').forEach((dot,i)=>dot.classList.toggle('on',enough&&i<detected.length));cameraLabels();return;
    }
    // Initial labels are assigned once. Every subsequent match is independent
    // of left/right order. The full body signature is retained for this session.
    const initial=detected.slice().sort((a,b)=>a.x-b.x);
    for(let i=0;i<slots.length;i++){updateTrack(slots[i],initial[i],now);slots[i].shoulderY=initial[i].shoulderY;slots[i].controlReady=true;slots[i].resumeFrames=2;}
    registered=true;$('#useDetectedPlayers')?.classList.add('hidden');
-   if(state==='setup'&&$('#setupGuide')){$('#setupGuide').textContent='Bodies recognised! Check the colored P1–P4 labels, choose heroes, then move anywhere.';$('#beginMotion').disabled=false;$('#resetTracking').classList.remove('hidden');}
+   if(state==='setup'&&$('#setupGuide')){$('#setupGuide').textContent='Players found!';$('#resetTracking').classList.remove('hidden');}
  }else{
    const {pairs,margins}=matchTracks(slots,detected,now);
    lastMatchMargins=margins;
@@ -1158,20 +1238,24 @@ function detectPose(now){
  cameraLabels();
  const count=slots.filter(s=>s.present&&s.controlReady).length;
  if(state==='setup'){
-   document.querySelectorAll('#statusDots i').forEach((d,i)=>d.classList.toggle('on',slots[i]?.present&&slots[i]?.controlReady));$('#beginMotion').disabled=count!==slots.length;
-   if(registered)$('#setupGuide').textContent=count===slots.length?'All player IDs locked. Pick a hero using the colored labels.':'Waiting for '+(slots.length-count)+' registered body/bodies. Keep players visible — their IDs are retained.';
+   document.querySelectorAll('#statusDots i').forEach((d,i)=>d.classList.toggle('on',slots[i]?.present&&slots[i]?.controlReady));
+   if(registered)$('#setupGuide').textContent=count===slots.length?'Players found!':'Waiting for '+(slots.length-count)+' registered body/bodies. Keep players visible — their IDs are retained.';
  }
+ if(state==='setup'){beginCameraWhenReady();return;}
  if(state==='playing'){
-   if(count===0){if(!missSince)missSince=now;if(now-missSince>1600&&!paused&&!autoHold){autoHold=true;say('Waiting for registered bodies — move into view',10000)}}
-   else{if(autoHold)say('Players found — same heroes!',1200);autoHold=false;missSince=0;}
+   if(count===0){if(!missSince)missSince=now;if(now-missSince>1600&&!paused&&!autoHold){autoHold=true;setCameraPreviewVisible(true)}}
+   else{autoHold=false;missSince=0;}
  }
 }
 function motionTick(now){
- if(detectRunning||!stream||!motionReady||motionMode!=='pose'||!poseModel||!['setup','playing'].includes(state)||document.hidden)return;
- if(video.readyState<2){if(lastFrameAt&&now-lastFrameAt>12000)trackingFailed(new Error('Camera frame stream stalled'));return;}
- if(video.currentTime===lastVideo){if(lastFrameAt&&now-lastFrameAt>12000)trackingFailed(new Error('Camera frame stream stalled'));return;}
+ if(detectRunning||!stream||!motionReady||motionMode==='off'||!poseModel||!['setup','playing'].includes(state)||document.hidden)return;
+ if(video.readyState<2||video.currentTime===lastVideo){
+  if(lastFrameAt&&now-lastFrameAt>12000){trackingFailed(new Error('Camera frame stream stalled. Keep the browser visible and retry camera.'));return;}
+  if(lastFrameAt&&now-lastFrameAt>1500&&now-lastVideoRecovery>2000){lastVideoRecovery=now;video.play().catch(()=>{});}
+  return;
+ }
  detectRunning=true;lastFrameAt=now;lastDetect=now;lastVideo=video.currentTime;
- try{detectPose(now)}catch(e){trackingFailed(e)}finally{detectRunning=false}
+ try{if(motionMode==='hands')detectHand(now);else detectPose(now)}catch(e){trackingFailed(e)}finally{detectRunning=false}
 }
-if($('#trackingToggle'))$('#trackingToggle').onclick=()=>{const box=$('#cameraBox');box.classList.toggle('hidden');cameraLabels();};
-if($('#diagToggle'))$('#diagToggle').onclick=()=>{diagVisible=!diagVisible;const el=$('#motionDiag');if(el)el.classList.toggle('hidden',!diagVisible);if(diagVisible)paintDiag();};
+if($('#trackingToggle'))$('#trackingToggle').onclick=()=>{setCameraPreviewVisible($('#cameraBox').classList.contains('previewParked'));cameraLabels();};
+if($('#diagToggle'))$('#diagToggle').onclick=()=>{diagVisible=!diagVisible;$('#cameraBox').classList.toggle('diagnosticOpen',diagVisible);const el=$('#motionDiag');if(el)el.classList.toggle('hidden',!diagVisible);if(diagVisible)paintDiag();};
