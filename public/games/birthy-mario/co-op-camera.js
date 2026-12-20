@@ -1,6 +1,7 @@
 // Render-only co-op framing. A fixed wider lens avoids zoom breathing and
 // preserves all world coordinates, collisions and character abilities.
 export const COOP_ZOOM = .85;
+export const coopZoomForPlayers = n => n>=4?.73:n===3?.79:n===2?COOP_ZOOM:1;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 export function coopView(cameraZoom, width, height, ground) {
  const zoom = Math.max(.65, Math.min(1, cameraZoom));
