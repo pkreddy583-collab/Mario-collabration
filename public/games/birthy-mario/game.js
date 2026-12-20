@@ -1,4 +1,4 @@
-import {matchTracks,updateTrack,motionGesture,resetGestures,inferenceDelay,physicsSteps,handSignal,handControl} from './tracking.js?v=17';
+import {matchTracks,updateTrack,motionGesture,resetGestures,inferenceDelay,physicsSteps,handSignal,handControl} from './tracking.js?v=18';
 const $=s=>document.querySelector(s);
 const canvas=$('#world'),ctx=canvas.getContext('2d',{alpha:false});
 const settings={level:'meadow',players:2,mode:'touch',cameraType:'pose',speed:'slow',position:'standing',autoRun:'off',tvView:'on',avatars:[16,17,12,4]};
@@ -36,10 +36,9 @@ function resize(){
  dpr=Math.min(devicePixelRatio||1,isMobileSafari?(settings.mode==='camera'?1.25:1.5):2);
  const bw=Math.max(1,Math.round(w*dpr)),bh=Math.max(1,Math.round(h*dpr));
  if(canvas.width!==bw)canvas.width=bw;if(canvas.height!==bh)canvas.height=bh;
- // Preserve full vertical world height in landscape/TV without stretching or cropping.
- // On narrow portrait viewports, widen view slightly so horizontal playfield stays readable.
- const aspect=w/Math.max(1,h);
- scale=aspect<1.25?Math.min(h/H,w/960):h/H;
+ // Fill the available height in both orientations. The horizontal camera
+ // field of view adapts to the viewport; the ground never leaves a blank band.
+ scale=h/H;
  W=w/scale;
  viewScale=Math.min(1,Math.max(.72,W/1000));
  // The initial resize runs before camera state is initialized.
@@ -177,6 +176,7 @@ function syncTVView(){
  document.body.classList.toggle('tvView',settings.tvView==='on');
  document.body.classList.toggle('cameraPlaying',['setup','playing'].includes(state)&&settings.mode==='camera');
  document.body.classList.toggle('cameraSetup',state==='setup');
+ document.body.classList.toggle('handPlaying',state==='playing'&&handsMode());
  for(const b of document.querySelectorAll('[data-group="tvView"] button')){
   b.classList.toggle('selected',b.dataset.value===settings.tvView);
   b.setAttribute('aria-pressed',String(b.dataset.value===settings.tvView));
@@ -185,9 +185,9 @@ function syncTVView(){
 }
 let screenLock=null,screenLockPending=false;
 async function keepAwake(){
- if(state!=='playing'||settings.tvView!=='on'||document.hidden||!navigator.wakeLock||screenLock||screenLockPending)return;
+ if(state!=='playing'||(settings.tvView!=='on'&&settings.mode!=='camera')||document.hidden||!navigator.wakeLock||screenLock||screenLockPending)return;
  screenLockPending=true;
- try{const lock=await navigator.wakeLock.request('screen');if(state!=='playing'||settings.tvView!=='on'||document.hidden){await lock.release();return}screenLock=lock;lock.addEventListener('release',()=>{if(screenLock===lock)screenLock=null})}catch{}finally{screenLockPending=false}
+ try{const lock=await navigator.wakeLock.request('screen');if(state!=='playing'||(settings.tvView!=='on'&&settings.mode!=='camera')||document.hidden){await lock.release();return}screenLock=lock;lock.addEventListener('release',()=>{if(screenLock===lock)screenLock=null})}catch{}finally{screenLockPending=false}
 }
 function releaseAwake(){if(screenLock){const lock=screenLock;screenLock=null;lock.release().catch(()=>{})}}
 function fullscreenActive(){return !!(document.fullscreenElement||document.webkitFullscreenElement)}
@@ -1124,8 +1124,13 @@ function cameraLabels(){
  const bones=motionMode==='hands'?[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]]:[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
  for(let i=0;i<slots.length;i++){
   const z=slots[i],l=z.landmarks;if(!z.present||!l)continue;
-  a.strokeStyle=palette[i];a.lineWidth=2.5;a.globalAlpha=z.controlReady?.92:.45;a.lineCap='round';
+  const handOverlay=motionMode==='hands'&&state==='playing';
+  a.strokeStyle=handOverlay?'#7dffda':palette[i];a.lineWidth=handOverlay?3:2.5;a.globalAlpha=z.controlReady?.96:.45;a.lineCap='round';if(handOverlay){a.shadowColor='#102d43';a.shadowBlur=3}
   for(const [j,k] of bones)if(confidence(l[j])&&confidence(l[k])){a.beginPath();a.moveTo(projX(l[j].x),projY(l[j].y));a.lineTo(projX(l[k].x),projY(l[k].y));a.stroke()}
+  if(handOverlay){
+   a.fillStyle='#d4fff2';for(const pt of l){if(!confidence(pt))continue;a.beginPath();a.arc(projX(pt.x),projY(pt.y),2,0,Math.PI*2);a.fill()}
+   a.shadowBlur=0;a.globalAlpha=1;continue;
+  }
   a.globalAlpha=1;const x=projX(1-z.x),y=Math.max(12,projY(z.shoulderY??z.y)-14);
   a.fillStyle=palette[i];a.beginPath();if(a.roundRect)a.roundRect(x-13,y-10,26,20,6);else a.rect(x-13,y-10,26,20);a.fill();
   a.fillStyle='white';a.font='bold 11px sans-serif';a.textAlign='center';a.fillText('P'+(i+1),x,y+4);
@@ -1252,4 +1257,4 @@ function motionTick(now){
  try{if(motionMode==='hands')detectHand(now);else detectPose(now)}catch(e){trackingFailed(e)}finally{detectRunning=false}
 }
 if($('#trackingToggle'))$('#trackingToggle').onclick=()=>{setCameraPreviewVisible($('#cameraBox').classList.contains('previewParked'));cameraLabels();};
-if($('#diagToggle'))$('#diagToggle').onclick=()=>{diagVisible=!diagVisible;const el=$('#motionDiag');if(el)el.classList.toggle('hidden',!diagVisible);if(diagVisible)paintDiag();};
+if($('#diagToggle'))$('#diagToggle').onclick=()=>{diagVisible=!diagVisible;$('#cameraBox').classList.toggle('diagnosticOpen',diagVisible);const el=$('#motionDiag');if(el)el.classList.toggle('hidden',!diagVisible);if(diagVisible)paintDiag();};

@@ -234,3 +234,25 @@ body.cameraPlaying #cameraMeta small{font-size:10px;padding:3px}
 #overlay.cameraDock .secondary{font-size:12px;min-height:34px;padding:5px 9px;margin:0;background:#315775;color:white;border:1px solid #81abcbaa;border-radius:7px}
 @media(orientation:landscape) and (max-height:530px){[data-group="mode"] .control-choice{min-height:38px;font-size:11px}.mode-help{font-size:10px;margin:3px 0}#overlay.cameraDock{width:min(310px,46vw)}body.cameraPlaying #cameraBox video{max-height:68px}#overlay.cameraDock #cameraPreview{flex-basis:80px}#overlay.cameraDock .dialog p{font-size:11px}}
 body.cameraSetup #pause,body.cameraSetup #trackingToggle,body.cameraSetup #fullscreen{display:none!important}
+
+/* V18: full visible viewport. Let the game camera change horizontal FOV
+   rather than making a letterboxed landscape stage in portrait. */
+html{width:100%;height:100%;overflow:hidden}
+body{position:fixed;inset:0 auto auto 0;width:var(--game-width,100vw);height:var(--game-height,100dvh);max-width:none;max-height:none;margin:0;overflow:hidden}
+canvas#world{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none}
+/* The hand silhouette sits over the game itself; the source video remains
+   rendered for Safari tracking but is nearly invisible during gameplay.
+   Keep the real preview visible during initial camera setup or diagnostics. */
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen){
+ width:clamp(106px,28vw,158px);bottom:max(6px,env(safe-area-inset-bottom));right:max(6px,env(safe-area-inset-right));
+ border:0;background:transparent;box-shadow:none;overflow:visible;border-radius:0;
+}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) video{opacity:.01;max-height:108px;width:100%;object-fit:contain}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) #cameraLabels{background:transparent;filter:drop-shadow(0 2px 2px #102d4388)}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) #cameraMeta{background:transparent;justify-content:flex-end;padding:0;gap:3px}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) #cameraMeta small{border-radius:8px;background:#102d43bd;color:#d9fff3;padding:4px 7px;font-size:11px;line-height:1.1}
+body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) #diagToggle{background:#102d43bd;border:0;font-size:10px;padding:4px 5px}
+@media(orientation:landscape) and (max-height:530px){
+ body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen){width:clamp(88px,15vw,120px)}
+ body.handPlaying #cameraBox:not(.previewParked):not(.diagnosticOpen) video{max-height:70px}
+}
