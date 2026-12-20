@@ -577,31 +577,58 @@ export function handSignal(l,aspect=1){
  const thumbHigh=l[4].y<Math.min(l[5].y,l[6].y,l[9].y)-size*.10;
  const thumbOnly=n===0&&thumbHigh&&dist(2,4)>size*.43&&dist(4,5)>size*.50;
  const fist=n===0&&!pinch&&!thumbOnly;
- const shape=thumbOnly?'reverse':fist?'duck':pinch?'kick':v?'jump':n===3?'leap':n===4?'forward':'neutral';
- return {x:1-(l[0].x+l[5].x+l[9].x+l[13].x+l[17].x)/5,y:(l[0].y+l[9].y)/2,shape};
+ // Projected palm area: right-hand back toward raw camera is positive,
+ // palm toward camera negative; edge-on is a neutral dead zone.
+ const [ix,iy]=vec(0,5),[px,py]=vec(0,17);
+ const face=(ix*py-iy*px)/(size*size);
+ const facing=face>.28?1:face<-.28?-1:0;
+ // Finger reach along the palm axis, in palm lengths, including depth.
+ const v3=(a,b)=>[...vec(a,b),((l[b].z||0)-(l[a].z||0))*aspect];
+ const axis=v3(0,9),den=Math.max(.000001,axis.reduce((sum,x)=>sum+x*x,0));
+ const reach=[[5,8],[9,12],[13,16],[17,20]].map(([m,t])=>v3(m,t).reduce((sum,x,i)=>sum+x*axis[i],0)/den);
+ const shape=thumbOnly?'reverse':fist?'duck':pinch?'kick':!facing&&n>=2?'edge':v?'jump':n===3?'leap':n===4?(facing===-1?'reverse':'forward'):'neutral';
+ return {x:1-(l[0].x+l[5].x+l[9].x+l[13].x+l[17].x)/5,y:(l[0].y+l[9].y)/2,shape,face,facing,reach,extended:n};
 }
 export function handControl(s,signal,now){
- if(!signal){s.direction=0;s.shape='neutral';s.candidate=null;s.frames=0;s.armed=false;s.travelUntil=0;s.actionDirection=0;return {direction:0,walkStrength:0,duck:false,jump:false,leap:false,kick:false};}
- // Finger shape, not where the hand is held, controls horizontal motion.
- // Require two matching samples; holding V/three fingers never repeats a jump.
- if(s.candidate===signal.shape)s.frames=(s.frames||0)+1;else{s.candidate=signal.shape;s.frames=1}
+ if(!signal){Object.assign(s,{direction:0,shape:'neutral',candidate:null,frames:0,armed:false,travelUntil:0,actionDirection:0,flickSample:null,flickUntil:0,edgeAt:0,lastTravel:0});return {direction:0,walkStrength:0,duck:false,jump:false,leap:false,kick:false};}
+ // Flick = quick extension of at least two fingers while palm orientation
+ // stays steady. Reject wrist rotation and ordinary full-fist release.
+ const prev=s.flickSample;
+ let flick=false;
+ if(signal.reach&&prev&&signal.facing&&signal.facing===prev.facing&&Math.abs(signal.face-prev.face)<.45){
+  const elapsed=now-prev.at;
+  const changed=signal.reach.slice(0,3).filter((x,i)=>x-prev.reach[i]>.24).length;
+  const tightFist=prev.shape==='duck'&&prev.reach.slice(0,3).every(x=>x<.12);
+  flick=elapsed>=16&&elapsed<=320&&changed>=2&&signal.extended>=2&&signal.shape!=='kick'&&signal.shape!=='duck'&&!(tightFist&&signal.extended===4)&&now-(s.lastAction??-Infinity)>380&&s.armed;
+ }
+ s.flickSample=signal.reach?{reach:signal.reach,face:signal.face,facing:signal.facing,shape:signal.shape,at:now}:null;
+ if(s.candidate===signal.shape)s.frames=(s.frames||0)+1;else{s.candidate=signal.shape;s.frames=1;}
  let jump=false,leap=false,kick=false;
- if(s.frames>=2){
+ if(flick){
+  jump=true;s.lastAction=now;s.armed=false;s.flickUntil=now+350;
+  s.actionDirection=signal.facing||s.direction||s.lastTravel||1;
+  s.direction=s.actionDirection;s.lastTravel=s.direction;s.travelUntil=now+850;s.shape=signal.shape;
+ }
+ if(s.frames>=2&&!flick){
   const previous=s.shape||'neutral';
-  if(['neutral','forward','reverse','duck'].includes(signal.shape))s.armed=true;
+  if(['neutral','forward','reverse','duck','edge'].includes(signal.shape)&&now>=(s.flickUntil||0))s.armed=true;
   if(s.armed&&previous!==signal.shape&&now-(s.lastAction??-Infinity)>380){
    if(['jump','leap','kick'].includes(signal.shape)){
     jump=signal.shape==='jump';leap=signal.shape==='leap';kick=signal.shape==='kick';
-    s.actionDirection=leap?(s.direction||s.lastTravel||1):s.direction||0;
-    s.travelUntil=now+(leap?1300:jump?850:0);
-    s.armed=false;s.lastAction=now;
+    s.actionDirection=signal.facing||(leap?(s.direction||s.lastTravel||1):s.direction||0);
+    s.travelUntil=now+(leap?1300:jump?850:0);s.armed=false;s.lastAction=now;
    }
   }
   s.shape=signal.shape;
   if(s.shape==='forward'){s.direction=1;s.lastTravel=1}
   else if(s.shape==='reverse'){s.direction=-1;s.lastTravel=-1}
+  else if(s.shape==='edge'){if(!s.edgeAt)s.edgeAt=now;if(now-s.edgeAt>220)s.direction=0;}
   else if(['jump','leap'].includes(s.shape)&&now<(s.travelUntil||0))s.direction=s.actionDirection||0;
   else s.direction=0;
  }
- return {direction:s.direction||0,walkStrength:s.direction?(s.shape==='leap'?1.25:1):0,duck:s.shape==='duck',jump,leap,kick};
+ if(signal.shape!=='edge')s.edgeAt=0;
+ const flickActive=now<(s.flickUntil||0);
+ // A quick flick may finish with bent fingers; carry initial takeoff.
+ if(flickActive&&!['forward','reverse','kick'].includes(s.shape))s.direction=s.actionDirection||0;
+ return {direction:s.direction||0,walkStrength:s.direction?(s.shape==='leap'&&!flickActive?1.25:1):0,duck:s.shape==='duck'&&!flickActive,jump,leap,kick,flick:flickActive};
 }
