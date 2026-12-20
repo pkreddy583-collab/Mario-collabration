@@ -1,4 +1,4 @@
-import {matchTracks,updateTrack,motionGesture,resetGestures,inferenceDelay,physicsSteps,handSignal,handControl} from './tracking.js?v=16';
+import {matchTracks,updateTrack,motionGesture,resetGestures,inferenceDelay,physicsSteps,handSignal,handControl} from './tracking.js?v=17';
 const $=s=>document.querySelector(s);
 const canvas=$('#world'),ctx=canvas.getContext('2d',{alpha:false});
 const settings={level:'meadow',players:2,mode:'touch',cameraType:'pose',speed:'slow',position:'standing',autoRun:'off',tvView:'on',avatars:[16,17,12,4]};
@@ -153,7 +153,7 @@ function renderHeroChoices(){
  }).join('');
 }
 const handsMode=()=>settings.mode==='camera'&&settings.cameraType==='hands';
-const cameraInstructions=()=>handsMode()?'Move hand left/right · V sign jumps · fist ducks · pinch uses power (other fingers open)':settings.position==='standing'?'Walk in place · jump · lift knee to kick · duck':'Lean to move · raise a hand to jump · dip to duck';
+const cameraInstructions=()=>handsMode()?'Open palm, slide left/right · V jumps · fist ducks · pinch kicks':settings.position==='standing'?'Walk in place · jump · lift knee to kick · duck':'Lean to move · raise a hand to jump · dip to duck';
 function setControlMode(choice){
  settings.mode=choice==='hands'||choice==='camera'?'camera':choice;
  settings.cameraType=choice==='hands'?'hands':'pose';
@@ -170,7 +170,7 @@ function updateLobby(){
  const summary=$('#lobbySummary'),play=$('#play');
  syncTVView();syncModeChoices();
  if(summary)summary.textContent=settings.players+(settings.players===1?' player':' players')+' · '+(handsMode()?'Phone hands':settings.mode==='camera'?(settings.position==='standing'?'TV body':'TV couch'):'Touch')+(settings.autoRun==='on'?' · Auto-run':'');
- if($('#modeHelp'))$('#modeHelp').textContent=handsMode()?'One hand close to the camera. V sign to jump.':settings.mode==='camera'?'Stand back so the camera sees all players.':'Use on-screen buttons.';
+ if($('#modeHelp'))$('#modeHelp').textContent=handsMode()?'Show an open palm. Move it left/right; make a V to jump.':settings.mode==='camera'?'Stand back so the camera sees all players.':'Use on-screen buttons.';
  if(play&&sprites.heroes&&!play.disabled)play.textContent='Play '+levelNames[settings.level];
 }
 function syncTVView(){
@@ -982,18 +982,22 @@ function stopCamera(){stopInferenceLoop();cameraAttempt++;const old=stream;strea
 
 function setMotionSlots(){slots=Array.from({length:settings.players},(_,i)=>({slotIndex:i,x:0,y:0,size:.18,armed:true,present:false,registered:false,lastSeen:0,lastTrigger:0,direction:0,missFrames:0,lastGesture:null}));enrollmentFrames=0;detectedCount=0;detectedStable=0;missSince=0;autoHold=false;registered=false}
 function setupScreen(){
- dialog('<div class="dock-row"><div id="cameraPreview"></div><div class="dock-content"><strong>'+ (handsMode()?'Hand camera':'Body camera')+'</strong><p id="setupText">'+(handsMode()?'Show one hand near the center.':'Keep all players in view.')+'</p><p class="camera-guide" id="setupGuide" role="status" aria-live="polite">Connecting camera…</p><div id="statusDots">'+Array.from({length:settings.players},()=>'<i></i>').join('')+'</div></div></div><div class="dock-actions"><button id="useDetectedPlayers" class="secondary hidden"></button><button id="testTracking" class="secondary hidden">Check tracker</button><button id="beginMotion" class="hidden" disabled>Start</button><button id="retryTracking" class="secondary hidden">Retry</button><button id="resetTracking" class="hidden">Reassign</button><button id="cancelMotion" class="secondary">Menu</button></div>');
+ dialog('<div class="dock-row"><div id="cameraPreview"></div><div class="dock-content"><strong>'+ (handsMode()?'Hand camera':'Body camera')+'</strong><p id="setupText">'+(handsMode()?'Show an open palm in the center.':'Keep all players in view.')+'</p><p class="camera-guide" id="setupGuide" role="status" aria-live="polite">Connecting camera…</p><div id="statusDots">'+Array.from({length:settings.players},()=>'<i></i>').join('')+'</div></div></div><div class="dock-actions"><button id="useDetectedPlayers" class="secondary hidden"></button><button id="testTracking" class="secondary hidden">Check tracker</button><button id="retryTracking" class="secondary hidden">Retry</button><button id="resetTracking" class="hidden">Reassign</button><button id="cancelMotion" class="secondary">Menu</button></div>');
  $('#overlay').classList.add('cameraDock');
  $('#cameraPreview').appendChild($('#cameraBox'));
  $('#useDetectedPlayers').onclick=()=>{if(!motionReady||registered||detectedCount<1||detectedCount>=settings.players)return;settings.players=detectedCount;renderHeroChoices();updateLobby();reset();setMotionSlots();$('#statusDots').innerHTML=Array.from({length:settings.players},()=>'<i></i>').join('');$('#useDetectedPlayers').classList.add('hidden');$('#setupGuide').textContent='Finding players…'};
  $('#testTracking').onclick=async()=>{const b=$('#testTracking'),guide=$('#setupGuide'),id=cameraAttempt;b.disabled=true;guide.textContent='Checking the tracking engine…';try{const m=await loadTrackingModel(id);if(m)m.close();if(id===cameraAttempt&&state==='setup')guide.textContent='Tracker loaded. Retry camera access.';}catch(e){if(id===cameraAttempt&&state==='setup')guide.textContent='Tracker could not load: '+errorDetail(e);}finally{if(id===cameraAttempt&&b.isConnected)b.disabled=false}};
  $('#cancelMotion').onclick=returnMenu;
  $('#retryTracking').onclick=setupCamera;
- $('#resetTracking').onclick=()=>{setMotionSlots();$('#beginMotion').disabled=true;$('#setupGuide').textContent='Finding players…'};
- $('#beginMotion').onclick=()=>{if(state!=='setup'||!motionReady||!registered||slots.some(s=>!s.controlReady))return;const box=$('#cameraBox');document.body.insertBefore(box,$('#overlay'));startGame();setCameraPreviewVisible(true);};
+ $('#resetTracking').onclick=()=>{setMotionSlots();$('#setupGuide').textContent='Finding players…'};
 }
 function beginCameraWhenReady(){
- if(state==='setup'&&motionReady&&registered&&slots.every(s=>s.controlReady&&s.present))$('#beginMotion')?.click();
+ // Do not route automatic startup through a disabled or hidden DOM button.
+ if(state!=='setup'||!motionReady||!registered||slots.length!==settings.players||!slots.every(s=>s.controlReady&&s.present))return false;
+ document.body.insertBefore($('#cameraBox'),$('#overlay'));
+ startGame();
+ setCameraPreviewVisible(true);
+ return true;
 }
 function errorDetail(e){return String(e?.name||'Error')+(e?.message?': '+String(e.message).slice(0,145):'')}
 function cameraErrorMessage(e,phase){
@@ -1041,7 +1045,7 @@ async function loadTrackingModel(attempt){
 async function setupCamera(){
  stopCamera();state='setup';paused=false;syncTVView();reset();$('#menu').classList.add('hidden');$('#hud').classList.remove('hidden');$('#touch').classList.add('hidden');$('#trackingToggle').classList.add('hidden');setupScreen();setMotionSlots();resize();
  const attempt=cameraAttempt,active=()=>attempt===cameraAttempt&&state==='setup',guide=()=>$('#setupGuide');
- const fail=(message)=>{if(!active())return;guide().textContent=message;$('#beginMotion').disabled=true;$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden')};
+ const fail=(message)=>{if(!active())return;guide().textContent=message;$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden')};
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){fail('Camera is not supported in this browser or embedded preview. Open the game directly in Safari or Chrome, then grant camera permission.');return}
  let phase='permission';
  try{
@@ -1057,7 +1061,7 @@ async function setupCamera(){
  }catch(e){if(!active())return;console.warn('Camera startup failed: '+errorDetail(e));const old=stream;stream=null;if(old)old.getTracks().forEach(t=>t.stop());video.srcObject=null;$('#cameraBox').classList.add('hidden');fail(cameraErrorMessage(e,phase));return}
  try{
   const model=await loadTrackingModel(attempt);if(!active()){model?.close();return}if(!model)throw new Error('Model unavailable');
-  poseModel=model;motionMode=handsMode()?'hands':'pose';motionReady=true;lastFrameAt=performance.now();guide().textContent=handsMode()?'Show one hand near the camera.':'Finding players…';$('#cameraLabel').textContent='Player tracking • '+trackingDelegate+' • local';detectDurationMs=40;detectFpsAt=performance.now();scheduleInference(0);
+  poseModel=model;motionMode=handsMode()?'hands':'pose';motionReady=true;lastFrameAt=performance.now();guide().textContent=handsMode()?'Show an open palm near the camera.':'Finding players…';$('#cameraLabel').textContent='Player tracking • '+trackingDelegate+' • local';detectDurationMs=40;detectFpsAt=performance.now();scheduleInference(0);
  }catch(e){if(!active())return;console.warn('Full-body model unavailable: '+errorDetail(e));motionMode='off';motionReady=false;$('#cameraLabel').textContent='Camera connected • tracker unavailable';fail('Camera works, but the tracking engine failed to load. '+errorDetail(e)+'. Check network connection and retry.')}
 }
 function triggerSlot(idx,now){if(now-slots[idx].lastTrigger<600)return;slots[idx].lastTrigger=now;if(state==='playing')jump(idx);if(state==='setup'){const dot=document.querySelectorAll('#statusDots i')[idx];if(dot){dot.classList.add('on');setTimeout(()=>dot.classList.remove('on'),550)}sound(630,.08)}}
@@ -1099,7 +1103,11 @@ function cameraLabels(){
  const c=$('#cameraLabels');if(!c)return;
  const count=slots.filter(z=>z.present&&z.controlReady).length;
  if($('#trackingToggle')){$('#trackingToggle').textContent=count+'/'+settings.players;$('#trackingToggle').setAttribute('aria-label','Tracking: '+count+' of '+settings.players+'. Show or hide camera preview');}
- if($('#cameraLabel'))$('#cameraLabel').textContent=count+'/'+settings.players+' '+(handsMode()?'hand':'players')+' tracked';
+ if($('#cameraLabel')){
+  const g=slots[0]?.lastGesture,shape=slots[0]?.shape;
+  const action=!count?'Show palm':shape==='jump'?'V · Jump':shape==='kick'?'Pinch · Kick':g?.duck?'Fist · Duck':g?.direction<0?'Left':g?.direction>0?'Right':'Ready';
+  $('#cameraLabel').textContent=handsMode()?(count?'Hand ✓ · '+action:action):count+'/'+settings.players+' players tracked';
+ }
  if($('#cameraBox')?.classList.contains('hidden')||$('#cameraBox')?.classList.contains('previewParked'))return;
  const vw=video.videoWidth||640,vh=video.videoHeight||480;
  const dw=video.clientWidth||240,dh=video.clientHeight||Math.round(dw*vh/vw);
@@ -1143,7 +1151,7 @@ function stopPlayerTracking(p,s){
 }
 function trackingFailed(e){
  console.warn('Motion tracking stopped',e);if(trackingDelegate==='GPU')preferCpu=true;for(let i=0;i<slots.length;i++)stopPlayerTracking(players[i],slots[i]);stopCamera();
- if(state==='setup'){const guide=$('#setupGuide');if(guide)guide.textContent='Tracking stopped: '+errorDetail(e);$('#beginMotion').disabled=true;$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden');return;}
+ if(state==='setup'){const guide=$('#setupGuide');if(guide)guide.textContent='Tracking stopped: '+errorDetail(e);$('#retryTracking').classList.remove('hidden');$('#testTracking').classList.remove('hidden');return;}
  if(state==='playing'){paused=true;clearManualInput();dialog('<strong>Camera disconnected</strong><p>Retry starts a new round.</p><div class="dock-actions"><button id="retryRound" class="secondary">Retry</button><button id="trackingHome" class="secondary">Menu</button></div>');$('#overlay').classList.add('cameraDock');$('#retryRound').onclick=setupCamera;$('#trackingHome').onclick=returnMenu;}
 }
 function detectHand(now){
@@ -1153,7 +1161,7 @@ function detectHand(now){
  const l=result.landmarks?.[0],signal=handSignal(l,(video.videoWidth||640)/(video.videoHeight||480)),s=slots[0],p=players[0];
  if(!s)return;
  lastPoseCount=signal?1:0;
- if(!signal){handControl(s,null,now);s.present=false;s.controlReady=false;s.resumeFrames=0;if(p){p.cameraDir=0;p.cameraSpeed=0;p.cameraDuck=false;p.trackingMissing=true;p.motionAt=-Infinity;}if(state==='setup'){$('#setupGuide').textContent='Show one hand near the camera.';$('#statusDots i')?.classList.remove('on')}cameraLabels();return;}
+ if(!signal){handControl(s,null,now);s.present=false;s.controlReady=false;s.resumeFrames=0;if(p){p.cameraDir=0;p.cameraSpeed=0;p.cameraDuck=false;p.trackingMissing=true;p.motionAt=-Infinity;}if(state==='setup'){$('#setupGuide').textContent='Show an open palm near the camera.';$('#statusDots i')?.classList.remove('on')}cameraLabels();return;}
  s.present=true;s.landmarks=l;s.x=signal.x;s.y=signal.y;s.shoulderY=signal.y;s.lastSeen=now;s.resumeFrames=(s.resumeFrames||0)+1;
  const gesture=handControl(s,signal,now);s.lastGesture=gesture;
  if(s.resumeFrames>=3){s.controlReady=true;s.registered=true;registered=true;}
@@ -1192,7 +1200,7 @@ function detectPose(now){
    const initial=detected.slice().sort((a,b)=>a.x-b.x);
    for(let i=0;i<slots.length;i++){updateTrack(slots[i],initial[i],now);slots[i].shoulderY=initial[i].shoulderY;slots[i].controlReady=true;slots[i].resumeFrames=2;}
    registered=true;$('#useDetectedPlayers')?.classList.add('hidden');
-   if(state==='setup'&&$('#setupGuide')){$('#setupGuide').textContent='Players found!';$('#beginMotion').disabled=false;$('#resetTracking').classList.remove('hidden');}
+   if(state==='setup'&&$('#setupGuide')){$('#setupGuide').textContent='Players found!';$('#resetTracking').classList.remove('hidden');}
  }else{
    const {pairs,margins}=matchTracks(slots,detected,now);
    lastMatchMargins=margins;
@@ -1224,7 +1232,7 @@ function detectPose(now){
  cameraLabels();
  const count=slots.filter(s=>s.present&&s.controlReady).length;
  if(state==='setup'){
-   document.querySelectorAll('#statusDots i').forEach((d,i)=>d.classList.toggle('on',slots[i]?.present&&slots[i]?.controlReady));$('#beginMotion').disabled=count!==slots.length;
+   document.querySelectorAll('#statusDots i').forEach((d,i)=>d.classList.toggle('on',slots[i]?.present&&slots[i]?.controlReady));
    if(registered)$('#setupGuide').textContent=count===slots.length?'Players found!':'Waiting for '+(slots.length-count)+' registered body/bodies. Keep players visible — their IDs are retained.';
  }
  if(state==='setup'){beginCameraWhenReady();return;}
