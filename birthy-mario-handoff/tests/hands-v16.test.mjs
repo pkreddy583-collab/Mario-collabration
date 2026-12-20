@@ -75,7 +75,7 @@ test('small jump and leap use distinct trajectories; normal touch jumps remain u
  const game=readFileSync(new URL('../../public/games/birthy-mario/game.js',import.meta.url),'utf8');
  const code=game.slice(game.indexOf('function launch('),game.indexOf('function springBounce('));
  const p={id:0,wings:0,grow:0,landed:true,coyote:0,jumpAt:-10,kickTimer:0,duckUntil:-Infinity};
- const ctx={players:[p],state:'playing',paused:false,autoHold:false,gameTime:1,isWater:()=>false,sound(){}};
+ const ctx={players:[p],state:'playing',paused:false,autoHold:false,tutorialRemaining:0,gameTime:1,isWater:()=>false,sound(){}};
  runInNewContext(code,ctx);
  ctx.jump(0,false,'small');const short=-p.vy;
  p.landed=true;ctx.gameTime=3;ctx.jump(0,false,'leap');const long=-p.vy;

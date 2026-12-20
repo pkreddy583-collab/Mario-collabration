@@ -29,7 +29,7 @@ test('shooting calls hero or snow power without kicking and respects pause/duck'
  const source=readFileSync(new URL('../../public/games/birthy-mario/game.js',import.meta.url),'utf8');
  const fn=source.slice(source.indexOf('function shootHandPower('),source.indexOf('function kick(i)'));
  const p={duck:true,duckInput:false,duckUntil:-1,cameraDuck:false,face:1};let hero=0,snow=0;
- const ctx={state:'playing',paused:false,autoHold:false,players:[p],gameTime:1,fireHeroPower(){hero++;return hero===1;},throwSnowball(){snow++;return true;}};
+ const ctx={state:'playing',paused:false,autoHold:false,tutorialRemaining:0,isBlaster:()=>false,players:[p],gameTime:1,fireHeroPower(){hero++;return hero===1;},throwSnowball(){snow++;return true;}};
  runInNewContext(fn,ctx);assert.equal(ctx.shootHandPower(0,-1),true);assert.equal(p.face,-1);assert.equal(p.duck,false);assert.equal(snow,0);
  assert.equal(ctx.shootHandPower(0,1),true);assert.equal(snow,1);ctx.paused=true;assert.equal(ctx.shootHandPower(0,1),false);assert.equal(hero,2);
 });
