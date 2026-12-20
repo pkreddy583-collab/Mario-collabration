@@ -112,6 +112,117 @@ function leanValue(d) {
   return 0;
 }
 
+// Head orientation is a local relative landmark measurement, not face
+// identity or absolute body size. A mirrored view makes left = backward.
+export function tvHeadDirection(s,d,now){
+ const l=d.l||[],visible=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&(p.visibility??1)>.35&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1;
+ const nose=l[0];
+ let pair=null,scale=1;
+ if(visible(l[7])&&visible(l[8])&&Math.abs(l[7].x-l[8].x)>=Math.max(.005,d.size*.035))pair=[l[7],l[8]];
+ else if(visible(l[2])&&visible(l[5])&&Math.abs(l[2].x-l[5].x)>=Math.max(.004,d.size*.022)){pair=[l[2],l[5]];scale=.65;}
+ let yaw;
+ if(visible(nose)&&pair){
+  const width=Math.abs(pair[0].x-pair[1].x);
+  yaw=-(nose.x-(pair[0].x+pair[1].x)/2)/width*scale;
+ }else if(visible(nose)&&visible(l[11])&&visible(l[12])&&[2,5,7,8].some(i=>visible(l[i]))){
+  // In a side profile the far eye/ear can disappear. Relative nose-to-shoulder location is a fallback.
+  yaw=-(nose.x-(l[11].x+l[12].x)/2)/Math.max(.012,d.size*.48);
+ }else{
+  if(now-(s.tvFaceAt??-Infinity)<=280)return s.tvFaceDirection||1;
+  // A confidently visible torso can keep strolling even if the face turns or is briefly occluded.
+  s.tvFaceFrames=0;s.tvFaceDirection=1;return visible(l[11])&&visible(l[12])?1:0;
+ }
+ // Each player has their own centered calibration; no adult-height preset.
+ if(s.tvYawNeutral==null)s.tvYawNeutral=clamp(yaw,-.10,.10);
+ const relative=yaw-s.tvYawNeutral;
+ const current=s.tvFaceDirection||1;
+ const candidate=relative< (current<0?-.065:-.145)?-1:1;
+ if(s.tvFaceCandidate===candidate)s.tvFaceFrames=(s.tvFaceFrames||0)+1;
+ else{s.tvFaceCandidate=candidate;s.tvFaceFrames=1;}
+ if(s.tvFaceFrames>=2)s.tvFaceDirection=candidate;
+ s.tvFaceAt=now;
+ return s.tvFaceDirection||1;
+}
+
+// TV mode uses upper-body gestures, not the active march/knee-kick state machine.
+const tvVisible=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&(p.visibility??1)>.35&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1;
+function tvArm(l,unit,aspect){
+ const points=[],raised=[],resting=[];
+ for(const [shoulder,elbow,wrist] of [[11,13,15],[12,14,16]]){
+  const a=l[shoulder],b=l[elbow],c=l[wrist];if(!tvVisible(a)||!tvVisible(c))continue;
+  const dx=(c.x-a.x)*aspect,dy=c.y-a.y,ex=tvVisible(b)?(b.x-a.x)*aspect:null;
+  // A natural slightly lowered or raised arm counts. Visible elbow or a long wrist reach.
+  if(Math.abs(dx)>unit*.52&&Math.abs(dy)<unit*.30&&(ex===null?Math.abs(dx)>unit*.72:Math.sign(dx)===Math.sign(ex)&&Math.abs(ex)>Math.abs(dx)*.15)){
+   points.push(-Math.sign(dx));continue;
+  }
+  if(dy < -Math.max(.008,unit*.16))raised.push(wrist);
+  else if(dy>unit*.11)resting.push(wrist);
+ }
+ const wide=points.includes(1)&&points.includes(-1);
+ return {point:wide?2:points[0]||0,raised:raised.length,resting:resting.length};
+}
+
+function tvBodyGesture(s,d,now){
+ const l=d.l||[],unit=Math.max(.045,d.size),aspect=d.aspect||1;
+ const a=tvArm(l,unit,aspect),head=tvHeadDirection(s,d,now);
+ const dt=clamp((now-(s.lastBodyTime??now-100))/1000,.04,.55);
+ const prev=s.lastGestureSize??unit,baseline=s.baseline??d.y;
+ const scaleShift=Math.abs(Math.log(unit/Math.max(.045,prev)))>.16||Math.abs(Math.log(unit/Math.max(.045,s.gestureSize??unit)))>.27;
+ const delta=baseline-d.y,velocity=((s.lastBodyY??d.y)-d.y)/dt;
+ const kneeAngle=(h,k,f)=>{
+  if(![h,k,f].every(i=>tvVisible(l[i])))return null;
+  const u=[(l[h].x-l[k].x)*aspect,l[h].y-l[k].y],v=[(l[f].x-l[k].x)*aspect,l[f].y-l[k].y];
+  const norm=Math.hypot(...u)*Math.hypot(...v);
+  return norm>.0002?Math.acos(clamp((u[0]*v[0]+u[1]*v[1])/norm,-1,1))*180/Math.PI:null;
+ };
+ const k1=kneeAngle(23,25,27),k2=kneeAngle(24,26,28);
+ const bent=k1!==null&&k2!==null&&k1<148&&k2<148;
+ const dip=!scaleShift&&delta < -Math.max(.012,unit*.17);
+ if(dip||(bent&&delta < -unit*.06)){
+  s.duckFrames=(s.duckFrames||0)+1;s.duckReleaseFrames=0;
+  if(s.duckFrames>=2)s.duck=true;
+ }else{
+  s.duckFrames=0;
+  if(!bent&&(delta> -Math.max(.009,unit*.09)||scaleShift)){
+   s.duckReleaseFrames=(s.duckReleaseFrames||0)+1;
+   if(s.duckReleaseFrames>=2)s.duck=false;
+  }else s.duckReleaseFrames=0;
+ }
+ if(scaleShift&&!s.duck&&!dip){s.baseline=d.y;s.gestureSize=unit;s.tvBodyArmed=false;}
+ else if(!s.duck&&!dip&&Math.abs(delta)<unit*.11&&Math.abs(velocity)<.1){
+  s.baseline=lerp(baseline,d.y,.055);s.gestureSize=lerp(s.gestureSize??unit,unit,.045);
+ }
+ const blocked=!!s.duck||dip;
+ let jump=false,jumpKind='normal',shoot=false,shootDirection=0;
+ if(blocked){
+  s.tvRaiseFrames=0;s.tvPowerFrames=0;s.tvBodyArmed=false;
+ }else{
+  // Either visible hand can rearm on lowering, even if the other wrist is hidden.
+  if(a.raised===0){s.tvRaiseFrames=0;if(a.resting||a.point)s.tvRaiseArmed=true;}
+  else if(!a.point){
+   s.tvRaiseFrames=(s.tvRaiseFrames||0)+1;
+   if(s.tvRaiseFrames>=2&&s.tvRaiseArmed!==false&&now-(s.tvJumpAt??-Infinity)>=420){
+    jump=true;jumpKind=a.raised>=2?'leap':'normal';s.tvRaiseArmed=false;
+   }
+  }else s.tvRaiseFrames=0;
+  if(!scaleShift&&Math.abs(delta)<unit*.09&&Math.abs(velocity)<.15)s.tvBodyArmed=true;
+  if(!jump&&!scaleShift&&!a.point&&s.tvBodyArmed&&delta>Math.max(.011,unit*.14)&&velocity>.065&&now-(s.tvJumpAt??-Infinity)>=420)jump=true;
+  if(jump){s.tvJumpAt=now;s.tvBodyArmed=false;s.tvRaiseArmed=false;}
+  const point=!jump&&!a.raised?a.point:0;
+  if(point&&point===s.tvPowerCandidate)s.tvPowerFrames=(s.tvPowerFrames||0)+1;
+  else{s.tvPowerCandidate=point;s.tvPowerFrames=point?1:0;}
+  // A wide-arm pose fires in the strolling direction; sideways points aim independently.
+  if(point&&s.tvPowerFrames>=3&&now-(s.tvPowerAt??-Infinity)>=680){
+   s.tvPowerAt=now;shoot=true;shootDirection=point===2?(head||1):point;
+  }
+ }
+ s.lastBodyY=d.y;s.lastBodyTime=now;s.lastGestureSize=unit;
+ const direction=blocked?0:head;
+ return {jump,jumpKind,kick:false,duck:!!s.duck,shoot,shootDirection,walkStrength:direction?.52:0,direction,
+  action:blocked?'Duck':jump?(jumpKind==='leap'?'High jump':'Jump'):a.raised?'Raise / jump':a.point?'Power':direction<0?'Back':direction>0?'Forward':'Stop',
+  confidence:d.appearanceQuality??1,timestamp:now,playerId:s.slotIndex??0,kneeReady:k1!==null&&k2!==null,marchEnergy:0};
+}
+
 export function resetGestures(s, d, now) {
   Object.assign(s, {
     baseline: d.y,
@@ -152,6 +263,7 @@ export function resetGestures(s, d, now) {
     leanFrames: 0,
     leanCandidate: 0,
     direction: 0,
+    tvYawNeutral: undefined, tvRaiseArmed: true, tvRaiseFrames: 0, tvBodyArmed: false, tvJumpAt: -Infinity, tvFaceDirection: 1, tvFaceFrames: 0, tvFaceCandidate: 1, tvFaceAt: -Infinity, tvPowerFrames: 0, tvPowerCandidate: 0, tvPowerAt: -Infinity,
     bodyHistory: [{ t: now, y: d.y }],
   });
 }
@@ -192,12 +304,14 @@ export function updateTrack(s, d, now, learn = true) {
   }
 }
 
-export function motionGesture(s, d, now, standing) {
+export function motionGesture(s, d, now, standing, easy=false) {
+  if(standing&&easy)return tvBodyGesture(s,d,now);
+  const tvEasy=false;
   let jump = false;
   let kick = false;
   let walkStrength = 0;
   const raw = (l) => l && (l.visibility ?? 1) > 0.35;
-  const legRaw = (l) => l && (l.visibility ?? 1) > 0.25;
+  const legRaw = (l) => l && (l.visibility ?? 1) > 0.25 && l.x>=0 && l.x<=1 && l.y>=0 && l.y<=1;
   const L = d.l;
   const dt = clamp((now - (s.lastBodyTime || now - 100)) / 1000, 0.04, 0.55);
   const rawUnit = Math.max(0.065, d.size);
@@ -218,6 +332,7 @@ export function motionGesture(s, d, now, standing) {
 
   const kl = kneeAngle(23, 25, 27);
   const kr = kneeAngle(24, 26, 28);
+  const partialBody = standing && (kl === null || kr === null);
   // Both knees bending distinguishes a deliberate squat from moving nearer
   // the camera even if the torso projection changes.
   const bent =
@@ -275,7 +390,7 @@ export function motionGesture(s, d, now, standing) {
   const v = verticalReady ? ((s.lastBodyY ?? d.y) - d.y) / dt : 0;
   const peakV = verticalReady ? Math.max(v, histRise / histDt) : 0;
   const height = verticalReady ? (s.baseline ?? d.y) - d.y : 0;
-  const enter = Math.max(standing ? 0.034 : 0.028, unit * (standing ? 0.23 : 0.19));
+  const enter = tvEasy?Math.max(.015,unit*.20):Math.max(standing ? 0.034 : 0.028, unit * (standing ? 0.23 : 0.19));
   const leave = Math.max(0.012, unit * 0.10);
   const duckCandidate = verticalReady && height < -enter;
 
@@ -313,15 +428,17 @@ export function motionGesture(s, d, now, standing) {
   }
 
   // Both real and hand jumps are blocked until after a crouch has ended.
-  const margin = standing ? 0.020 : 0.035;
+  const margin = tvEasy?-Math.max(.008,unit*.10):standing ? 0.020 : 0.035;
   const hand =
     (raw(L[15]) && L[15].y < L[11].y + margin) ||
     (raw(L[16]) && L[16].y < L[12].y + margin);
-  const down =
-    raw(L[15]) &&
-    L[15].y > L[11].y + 0.072 &&
-    raw(L[16]) &&
-    L[16].y > L[12].y + 0.072;
+  const wristL = raw(L[15]), wristR = raw(L[16]);
+  const lowMargin=tvEasy?Math.max(.025,unit*.24):.072;
+  const lowL = wristL && L[15].y > L[11].y + lowMargin;
+  const lowR = wristR && L[16].y > L[12].y + lowMargin;
+  // When a child's lower body/one arm is cropped, allow the visible
+  // lowered hand to re-arm the jump rather than insisting on both wrists.
+  const down = partialBody ? (wristL || wristR) && (!wristL || lowL) && (!wristR || lowR) : lowL && lowR;
 
   if (!crouchBlocked && !s.kickLatched) {
     if (hand) {
@@ -341,7 +458,7 @@ export function motionGesture(s, d, now, standing) {
     }
 
     if (standing) {
-      const threshold = Math.max(0.022, unit * 0.16);
+      const threshold = Math.max(tvEasy?.014:.022, unit * 0.16);
       if (verticalReady && s.bodyArmed && height > threshold && peakV > 0.07) {
         jump = true;
         s.bodyArmed = false;
@@ -515,7 +632,12 @@ export function motionGesture(s, d, now, standing) {
   }
 
   const direction = s.direction || 0;
-  const finalDirection =
+  // Upper-body fallback while feet leave the frame: a deliberate lean
+  // can steer without requiring a visible marching step. Neutral stops.
+  if (partialBody && direction && !crouchBlocked && !jump && !kick && !s.kickLatched) {
+    walkStrength=Math.max(walkStrength,.72);
+  }
+  let finalDirection =
     duck || duckCandidate || kick || s.kickLatched
       ? 0
       : standing
@@ -526,10 +648,13 @@ export function motionGesture(s, d, now, standing) {
         : 0
       : direction;
 
+  const shoot=false,shootDirection=0;
   return {
     jump,
     kick,
     duck,
+    shoot,
+    shootDirection,
     walkStrength,
     direction: finalDirection,
     confidence: d.appearanceQuality ?? 1,
@@ -538,4 +663,109 @@ export function motionGesture(s, d, now, standing) {
     kneeReady,
     marchEnergy: s.marchEnergy || 0,
   };
+}
+
+// Time between inferences, AFTER the prior inference completes. Always give
+// the game renderer time to draw; use modest rates for multiplayer.
+export function inferenceDelay(durationMs, players=1){
+ const duration=clamp(Number.isFinite(durationMs)?durationMs:40,1,600);
+ const target=players>2?10:14;
+ return Math.round(clamp(Math.max(28,duration*.65,1000/target-duration),28,180));
+}
+// Bounded physics catch-up: no single long/stalled frame can tunnel through
+// obstacles, but occasional camera inference need not slow the whole world.
+export function physicsSteps(seconds){
+ let left=clamp(Number.isFinite(seconds)?seconds:0,0,.12);
+ const steps=[];while(left>1e-6){const step=Math.min(1/30,left);steps.push(step);left-=step;}return steps;
+}
+
+// One close-up hand, mirrored to match the selfie preview. Finger shapes are
+// rotation independent: use finger segment angles/distances, not screen Y.
+export function handSignal(l,aspect=1){
+ if(!Array.isArray(l)||l.length!==21||l.some(p=>!Number.isFinite(p?.x)||!Number.isFinite(p?.y)))return null;
+ const vec=(a,b)=>[(l[b].x-l[a].x)*aspect,l[b].y-l[a].y];
+ const dist=(a,b)=>Math.hypot(...vec(a,b));
+ const size=Math.max(.001,dist(0,9));
+ if(size<.035)return null;
+ const extended=(m,p,d,t)=>{
+  const a=vec(m,p),b=vec(p,d),c=vec(d,t);
+  const cos=(u,v)=>(u[0]*v[0]+u[1]*v[1])/Math.max(.000001,Math.hypot(...u)*Math.hypot(...v));
+  return cos(a,b)>.32&&cos(b,c)>.32&&dist(0,t)>dist(0,p)+size*.15;
+ };
+ const f=[[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]].map(a=>extended(...a));
+ const n=f.filter(Boolean).length;
+ const v=f[0]&&f[1]&&!f[2]&&!f[3]&&dist(8,12)>size*.14;
+ const pinch=dist(4,8)<size*.24&&(f[1]||f[2]||f[3]);
+ // Strict thumb-only test to avoid changing the user's reliable closed-fist
+ // duck. A thumbs-up projects clearly above the folded knuckles, outside
+ // the index-finger base, and has an extended tip.
+ const thumbHigh=l[4].y<Math.min(l[5].y,l[6].y,l[9].y)-size*.10;
+ const thumbOnly=n===0&&thumbHigh&&dist(2,4)>size*.43&&dist(4,5)>size*.50;
+ const fist=n===0&&!pinch&&!thumbOnly;
+ // Correct the front-camera orientation mapping using live device feedback.
+ // The sign changes steering, including jump direction; edge-on stays neutral.
+ const [ix,iy]=vec(0,5),[px,py]=vec(0,17);
+ const face=(ix*py-iy*px)/(size*size);
+ const facing=face>.28?-1:face<-.28?1:0;
+ // Finger reach along the palm axis, in palm lengths, including depth.
+ const v3=(a,b)=>[...vec(a,b),((l[b].z||0)-(l[a].z||0))*aspect];
+ const axis=v3(0,9),den=Math.max(.000001,axis.reduce((sum,x)=>sum+x*x,0));
+ const reach=[[5,8],[9,12],[13,16],[17,20]].map(([m,t])=>v3(m,t).reduce((sum,x,i)=>sum+x*axis[i],0)/den);
+ const shape=thumbOnly?'reverse':fist?'duck':pinch?'kick':!facing&&n>=2?'edge':v?'leap':n===3?'shoot':n===4?(facing===-1?'reverse':'forward'):'neutral';
+ return {x:1-(l[0].x+l[5].x+l[9].x+l[13].x+l[17].x)/5,y:(l[0].y+l[9].y)/2,shape,face,facing,reach,extended:n};
+}
+export function handControl(s,signal,now){
+ if(!signal){Object.assign(s,{direction:0,shape:'neutral',candidate:null,frames:0,armed:false,travelUntil:0,actionDirection:0,flickSample:null,flickUntil:0,edgeAt:0,lastTravel:0,shootSince:null,pendingFlick:null});return {direction:0,walkStrength:0,duck:false,jump:false,leap:false,kick:false,shoot:false};}
+ // Flick = quick extension of at least two fingers while palm orientation
+ // stays steady. Reject wrist rotation and ordinary full-fist release.
+ const prev=s.flickSample;
+ let flick=false;
+ if(signal.reach&&prev&&signal.facing&&signal.facing===prev.facing&&Math.abs(signal.face-prev.face)<.45){
+  const elapsed=now-prev.at;
+  const changed=signal.reach.slice(0,3).filter((x,i)=>x-prev.reach[i]>.24).length;
+  const tightFist=prev.shape==='duck'&&prev.reach.slice(0,3).every(x=>x<.12);
+  flick=elapsed>=16&&elapsed<=320&&changed>=2&&signal.extended>=2&&signal.shape!=='kick'&&signal.shape!=='duck'&&signal.shape!=='leap'&&!(tightFist&&signal.extended===4)&&now-(s.lastAction??-Infinity)>380&&s.armed;
+ }
+ s.flickSample=signal.reach?{reach:signal.reach,face:signal.face,facing:signal.facing,shape:signal.shape,at:now}:null;
+ // Three fingers can be either the peak of a quick wiggle or a held
+ // shooting sign. Wait briefly before committing to either action.
+ if(signal.shape==='shoot'){
+  if(s.shootSince==null)s.shootSince=now;
+  if(flick)s.pendingFlick={at:now,direction:signal.facing||s.lastTravel||1};
+  flick=false;
+ }else{
+  const pending=s.pendingFlick;
+  if(pending&&now-pending.at<=420&&signal.facing===pending.direction&&signal.shape!=='leap'&&signal.shape!=='kick'&&signal.extended<3)flick=true;
+  s.pendingFlick=null;s.shootSince=null;
+ }
+ if(s.candidate===signal.shape)s.frames=(s.frames||0)+1;else{s.candidate=signal.shape;s.frames=1;}
+ let jump=false,leap=false,kick=false,shoot=false;
+ if(flick){
+  jump=true;s.lastAction=now;s.armed=false;s.flickUntil=now+350;
+  s.actionDirection=signal.facing||s.direction||s.lastTravel||1;
+  s.direction=s.actionDirection;s.lastTravel=s.direction;s.travelUntil=now+850;s.shape=signal.shape;
+ }
+ if(s.frames>=2&&!flick){
+  const previous=s.shape||'neutral';
+  if(['neutral','forward','reverse','duck','edge'].includes(signal.shape)&&now>=(s.flickUntil||0))s.armed=true;
+  if(s.armed&&previous!==signal.shape&&now-(s.lastAction??-Infinity)>380){
+   if(['jump','leap','kick'].includes(signal.shape)){
+    jump=signal.shape==='jump';leap=signal.shape==='leap';kick=signal.shape==='kick';
+    s.actionDirection=signal.facing||(leap?(s.direction||s.lastTravel||1):s.direction||0);
+    s.travelUntil=now+(leap?1300:jump?850:0);s.armed=false;s.lastAction=now;
+   }
+  }
+  s.shape=signal.shape;
+  if(s.shape==='shoot'){s.direction=0;if(now-(s.shootSince??now)>=420&&now-(s.lastShot??-Infinity)>=520){shoot=true;s.lastShot=now;s.pendingFlick=null;s.armed=false;}}
+  else if(s.shape==='forward'){s.direction=1;s.lastTravel=1}
+  else if(s.shape==='reverse'){s.direction=-1;s.lastTravel=-1}
+  else if(s.shape==='edge'){if(!s.edgeAt)s.edgeAt=now;if(now-s.edgeAt>220)s.direction=0;}
+  else if(['jump','leap'].includes(s.shape)&&now<(s.travelUntil||0))s.direction=s.actionDirection||0;
+  else s.direction=0;
+ }
+ if(signal.shape!=='edge')s.edgeAt=0;
+ const flickActive=now<(s.flickUntil||0);
+ // A quick flick may finish with bent fingers; carry initial takeoff.
+ if(flickActive&&!['forward','reverse','kick'].includes(s.shape))s.direction=s.actionDirection||0;
+ return {direction:s.direction||0,walkStrength:s.direction?(s.shape==='leap'&&!flickActive?1.25:1):0,duck:s.shape==='duck'&&!flickActive,jump,leap,kick,shoot,shootDirection:signal.facing||s.lastTravel||1,flick:flickActive};
 }
