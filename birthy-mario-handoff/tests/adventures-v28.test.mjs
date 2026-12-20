@@ -4,10 +4,10 @@ const html=readFileSync(new URL('../../public/games/birthy-mario/index.html',imp
 const names=runInNewContext(s.match(/const names=(\[[^\n]+\]);/)[1]);
 const lengths=runInNewContext('('+s.match(/const levelLengths=(\{[^\n]+\});/)[1]+')');
 const ability=s.slice(s.indexOf('function heroAbility(id)'),s.indexOf('// A held shooting sign'));
-test('all 77 characters feature once in the full picker and new groups contain the new heroes',()=>{
+test('all 81 characters feature once in the full picker and new groups contain the new heroes',()=>{
  const body=s.slice(s.indexOf('const rosterGroups='),s.indexOf('const rosterTabs='));
  const ids=runInNewContext(body+'\nrosterGroups.flatMap(g=>g[1])');
- assert.equal(names.length,77);assert.equal(ids.length,77);assert.equal(new Set(ids).size,77);
+ assert.equal(names.length,81);assert.equal(ids.length,81);assert.equal(new Set(ids).size,81);
  for(let i=0;i<names.length;i++)assert.ok(ids.includes(i),names[i]);
  assert.match(html,/id="rosterTabs"/);assert.match(s,/rosterFilter='New heroes'/);
 });

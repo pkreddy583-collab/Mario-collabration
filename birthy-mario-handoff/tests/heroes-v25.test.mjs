@@ -3,7 +3,7 @@ const source=readFileSync(new URL('../../public/games/birthy-mario/game.js',impo
 const names=runInNewContext(source.match(/const names=(\[[^\n]+\]);/)[1]);
 const body=source.slice(source.indexOf('function heroAbility(id)'),source.indexOf('function fireHeroPower(p)'));
 test('seven original new heroes have distinct power names and appropriate action types',()=>{
- assert.equal(names.length,77);assert.match(names[24],/Luma Beat/);assert.match(names[27],/Atlas Spark/);assert.match(names[28],/Granite Grove/);
+ assert.equal(names.length,81);assert.match(names[24],/Luma Beat/);assert.match(names[27],/Atlas Spark/);assert.match(names[28],/Granite Grove/);
  const abilities=runInNewContext(body+'\nArray.from({length:7},(_,i)=>heroAbility(24+i))');
  assert.equal(new Set(abilities.map(a=>a.name)).size,7);
  assert.ok(abilities.every(a=>/^#[a-f0-9]{6}$/i.test(a.color)));

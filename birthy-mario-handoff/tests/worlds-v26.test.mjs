@@ -27,7 +27,7 @@ test('each non-racing world has its own distinct primary creature and safe extra
  }assert.equal(new Set(groundTypes).size,13);
 });
 test('every new creature and legacy guardian has a selectable sprite and working power',()=>{
- assert.equal(names.length,77);const av=src.slice(src.indexOf('function avatarSprite('),src.indexOf('// Crouch artwork'));
+ assert.equal(names.length,81);const av=src.slice(src.indexOf('function avatarSprite('),src.indexOf('// Crouch artwork'));
  const ability=src.slice(src.indexOf('function heroAbility(id)'),src.indexOf('function fireHeroPower(p)'));
  const ctx={sprites:{guestHeroes:Array.from({length:136},(_,i)=>i+1),worldCreatures:Array.from({length:16},(_,i)=>i+1),giants:[1,2,3,4,5,6,7,8],dynamic:[1,2,3,4]}};
  runInNewContext(av+'\n'+ability,ctx);

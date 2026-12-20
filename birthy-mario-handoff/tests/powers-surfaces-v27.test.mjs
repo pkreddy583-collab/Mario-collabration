@@ -11,15 +11,15 @@ function scenario(id,objects=hits()){
  runInNewContext(code+'\n'+s.slice(s.indexOf('function updateSnowballs(dt)'),s.indexOf('function update(dt)')),ctx);
  return {ctx,p};
 }
-test('77 unique powers have distinct names, budgets and visual families',()=>{
- const {ctx}=scenario(0);const all=Array.from({length:77},(_,i)=>ctx.heroAbility(i));
- assert.equal(new Set(all.map(a=>a.name)).size,77);
+test('81 unique powers have distinct names, budgets and visual families',()=>{
+ const {ctx}=scenario(0);const all=Array.from({length:81},(_,i)=>ctx.heroAbility(i));
+ assert.equal(new Set(all.map(a=>a.name)).size,81);
  assert.ok(new Set(all.map(a=>a.style)).size>=15);
  for(const a of all){assert.match(a.color,/^#[0-9a-f]{6}$/i);assert.ok(a.area||a.beam||a.pierce>=2);assert.ok(a.area?a.radius>=200:a.beam?a.range>=300:a.speed>500);}
  assert.match(s,/heroCharge:3/);assert.match(s,/p.heroCharge\+\+;refreshPowerControls/);
 });
 test('every playable character can damage obstacles with its starting skill',()=>{
- for(let id=0;id<77;id++){
+ for(let id=0;id<81;id++){
   const objs=hits(),{ctx,p}=scenario(id,objs);
   assert.equal(ctx.fireHeroPower(p),true,'fire '+id);assert.equal(p.heroCharge,2);
   assert.equal(ctx.fireHeroPower(p),false,'cooldown '+id);
