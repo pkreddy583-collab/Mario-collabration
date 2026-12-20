@@ -553,3 +553,39 @@ export function physicsSteps(seconds){
  let left=clamp(Number.isFinite(seconds)?seconds:0,0,.12);
  const steps=[];while(left>1e-6){const step=Math.min(1/30,left);steps.push(step);left-=step;}return steps;
 }
+
+// One close-up hand, mirrored to match the selfie preview. Finger shapes are
+// rotation independent: use finger segment angles/distances, not screen Y.
+export function handSignal(l,aspect=1){
+ if(!Array.isArray(l)||l.length!==21||l.some(p=>!Number.isFinite(p?.x)||!Number.isFinite(p?.y)))return null;
+ const vec=(a,b)=>[(l[b].x-l[a].x)*aspect,l[b].y-l[a].y];
+ const dist=(a,b)=>Math.hypot(...vec(a,b));
+ const size=Math.max(.001,dist(0,9));
+ if(size<.035)return null;
+ const extended=(m,p,d,t)=>{
+  const a=vec(m,p),b=vec(p,d),c=vec(d,t);
+  const cos=(u,v)=>(u[0]*v[0]+u[1]*v[1])/Math.max(.000001,Math.hypot(...u)*Math.hypot(...v));
+  return cos(a,b)>.32&&cos(b,c)>.32&&dist(0,t)>dist(0,p)+size*.15;
+ };
+ const f=[[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]].map(a=>extended(...a));
+ const v=f[0]&&f[1]&&!f[2]&&!f[3]&&dist(8,12)>size*.25;
+ const pinch=dist(4,8)<size*.24&&(f[1]||f[2]||f[3]);
+ const fist=!f.some(Boolean)&&!pinch;
+ return {x:1-(l[0].x+l[5].x+l[9].x+l[13].x+l[17].x)/5,y:(l[0].y+l[9].y)/2,shape:v?'jump':pinch?'kick':fist?'duck':'neutral'};
+}
+export function handControl(s,signal,now){
+ if(!signal){s.direction=0;s.shape='neutral';s.candidate=null;s.frames=0;s.armed=false;return {direction:0,walkStrength:0,duck:false,jump:false,kick:false};}
+ // Frame center is neutral, with hysteresis to avoid accidental movement.
+ const dx=signal.x-.5,prev=s.direction||0;
+ s.direction=dx>.12?1:dx<-.12?-1:Math.abs(dx)<.07?0:prev;
+ if(s.candidate===signal.shape)s.frames=(s.frames||0)+1;else{s.candidate=signal.shape;s.frames=1}
+ let jump=false,kick=false;
+ if(s.frames>=2){
+  if(signal.shape==='neutral')s.armed=true;
+  if(s.armed&&s.shape!==signal.shape&&now-(s.lastAction??-Infinity)>380){
+   if(signal.shape==='jump'||signal.shape==='kick'){jump=signal.shape==='jump';kick=signal.shape==='kick';s.armed=false;s.lastAction=now;}
+  }
+  s.shape=signal.shape;
+ }
+ return {direction:s.shape==='duck'?0:s.direction,walkStrength:s.direction?1:0,duck:s.shape==='duck',jump,kick};
+}
