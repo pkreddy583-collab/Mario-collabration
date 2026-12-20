@@ -1,16 +1,10 @@
-# Birthy Mario Adventure — V30
-Canonical playable source: `../public/games/birthy-mario/`. This is the same game mounted by the existing Gemini arcade card. Preserve the other arcade titles and root React/Vite project. The earlier GEMINI_HANDOFF.md describes the archived V13 workflow, not the current version.
-
-## Current source
-- 77 playable original heroes, 14 themed worlds, hero powers, rides, companions and level challenges.
-- Independent 1–4-player TV body motion, close-up phone-hand mode, touch and keyboard.
-- V30: 15% multiplayer zoom-out, smooth shared camera and gradual spread braking; single-player scale stays unchanged.
-- V29: stand to walk, look left to reverse, one hand up to jump, both hands up to leap, wide arms for power, bend to duck; P1/P2 action indicators.
-
-## Run
-From this handoff folder: `npm start`; open http://localhost:4173. Or deploy the entire canonical public game directory over HTTPS. Use the root arcade's normal Vite build to retain its other games. Camera needs HTTPS (or localhost), front-camera permission and an initial MediaPipe model download. Inference is local in the browser.
-
-## Tests
-Run `npm test` from this folder. 62 automated checks passed in the source workspace; real iPhone/TV two-person validation is still pending.
-
-Published ChatGPT reference: https://birthy-mario-adventure.qysnsx888b.chatgpt.site (V29 at the time of this GitHub-first sync). V30 is not yet published there. Gemini should publish the synced version from the collaboration repository.
+# Birthy Mario Adventure — V31
+Canonical playable source: `../public/games/birthy-mario/`. The existing Gemini arcade mounts this game; preserve all other arcade titles and root React/Vite source.
+- 77 original heroes, 14 original themed worlds, all existing assets, hero powers, rides, and companions.
+- New original Blaster Adventure: Jungle Assault and Frozen Fortress, six weapon upgrades, health, shields, lives, distinctive character specials, robot enemies, boss phases and gated exits.
+- Shared body gesture engine for both campaigns: lean, both raised hands, forward reach, wide arms, crouch, cross arms. Independently calibrated body sizes, gesture debouncing and release-to-rearm, retained player identity matching. Phone-hands mode, touch and keyboard retained.
+- Five-second tutorial at game/level start; camera rounds progress automatically. Optional auto-run/auto-fire and 1–4 local cooperative players. Wider camera for multiplayer.
+- Run `npm test` from this handoff folder; 70 automated checks pass. Browser smoke test covered Jungle Assault scoring, power use and upgrade, Frozen Fortress 4-player launch and Birthday Meadow launch. Real phone/TV camera, AirPlay, and complete level-duration verification remain pending.
+- Run `npm start` and open http://localhost:4173. Deploy entire canonical game directory over HTTPS; camera requires permission and initial MediaPipe model download. Inference runs locally.
+- Public dashboard: https://birthy-mario-adventure.qysnsx888b.chatgpt.site
+- Gemini should preserve the root dashboard and use the updated canonical embedded game. Other standalone Gemini games retain their own controls.
