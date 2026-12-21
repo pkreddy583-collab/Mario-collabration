@@ -3,7 +3,7 @@
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const visible=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&(p.visibility??1)>.35&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1;
 export function resetUniversal(s){s.universal=null;}
-export function universalBodyGesture(s,d,now,{standing=true,autoMove=true,autoFire=false}={}){
+export function universalBodyGesture(s,d,now,{standing=true,autoMove=true,autoFire=false,crouchMove=false,diagonalAim=false}={}){
  const l=d.l||[],u=Math.max(.045,d.size||.12),a=d.aspect||1;
  const g=s.universal??=( {lean:0,dir:0,neutral:null,baseY:d.y,baseSize:u,frames:{},armed:{jump:false,special:false,pause:false},at:{},pauseSince:null,duck:false} );
  const both=(i,j)=>visible(l[i])&&visible(l[j]);
@@ -20,7 +20,7 @@ export function universalBodyGesture(s,d,now,{standing=true,autoMove=true,autoFi
   const dx=(w.x-sh.x)*a/u,dy=(w.y-sh.y)/u,ex=visible(el)?(el.x-sh.x)*a/u:0;
   const out=(sh.x<cx?-1:1)*dx;
   const forward=Number.isFinite(w.z)&&Number.isFinite(sh.z)&&(sh.z-w.z)*a/u>.32&&Math.abs(dx)<.70&&Math.abs(dy)<.60;
-  return {raised:dy<-.19,wide:out>.48&&Math.abs(dy)<.42&&(!visible(el)||Math.sign(ex)===Math.sign(dx)),cross:(sh.x<cx?w.x>cx+.012*u:w.x<cx-.012*u)&&dy>-.12&&dy<.75,forward,down:dy>.05,dir:-Math.sign(dx)};
+  return {diagonal:out>.30&&dy<-.26&&dy>-.95,raised:dy<-.19,wide:out>.48&&Math.abs(dy)<.42&&(!visible(el)||Math.sign(ex)===Math.sign(dx)),cross:(sh.x<cx?w.x>cx+.012*u:w.x<cx-.012*u)&&dy>-.12&&dy<.75,forward,down:dy>.05,dir:-Math.sign(dx)};
  });
  const valid=arms.filter(Boolean),raised=valid.filter(x=>x.raised).length;
  const raise=raised===2,wide=valid.length===2&&valid.every(x=>x.wide),cross=valid.length===2&&valid.every(x=>x.cross);
@@ -42,9 +42,10 @@ export function universalBodyGesture(s,d,now,{standing=true,autoMove=true,autoFi
  const jumpFrames=count('raise',raise&&!cross&&!dip&&!g.duck);
  if(jumpFrames>=2&&g.armed.jump&&now-(g.at.jump??-Infinity)>=550){jump=true;g.armed.jump=false;g.at.jump=now;}
  if(count('wide',wide&&!cross&&!raise&&!g.duck)>=3&&g.armed.special&&now-(g.at.special??-Infinity)>=850){special=true;g.armed.special=false;g.at.special=now;}
- const attack=valid.find(x=>x.forward)||(!wide?valid.find(x=>x.wide):null);
- if(count('attack',!!attack&&!wide&&!cross&&!raise&&!g.duck)>=2&&now-(g.at.shoot??-Infinity)>=300){shoot=true;g.at.shoot=now;}
- if(autoFire&&!cross&&!raise&&!wide&&!g.duck&&now-(g.at.shoot??-Infinity)>=300){shoot=true;g.at.shoot=now;}
- const direction=g.duck||cross?0:g.dir||(autoMove?1:0);
- return {jump,jumpKind:'leap',duck:g.duck,shoot:shoot&&!special&&!jump&&!pause,shootDirection:attack?.forward?(g.dir||0):attack?.dir||direction||0,special,pause,direction,walkStrength:direction?(g.dir?.88:.76):0,kneeReady:knees.every(x=>x!==null),confidence:d.appearanceQuality??1,action:cross?'Cross arms':g.duck?'Duck':jump?'Jump':special?'Special power':shoot?'Attack':direction<0?'Back':direction?'Forward':'Stop',timestamp:now};
+ const diagonal=diagonalAim&&!raise&&!wide&&!cross?valid.find(x=>x.diagonal):null;
+ const attack=diagonal||valid.find(x=>x.forward)||(!wide?valid.find(x=>x.wide):null);
+ if(count('attack',!!attack&&!wide&&!cross&&!raise&&(!g.duck||crouchMove))>=2&&now-(g.at.shoot??-Infinity)>=300){shoot=true;g.at.shoot=now;}
+ if(autoFire&&!cross&&!raise&&!wide&&(!g.duck||crouchMove)&&now-(g.at.shoot??-Infinity)>=300){shoot=true;g.at.shoot=now;}
+ const direction=(g.duck&&!crouchMove)||cross?0:g.dir||(autoMove?1:0);
+ return {jump,jumpKind:'leap',duck:g.duck,shoot:shoot&&!special&&!jump&&!pause,aimUp:!!diagonal,shootDirection:attack?.forward?(g.dir||0):attack?.dir||direction||0,special,pause,direction,walkStrength:direction?(g.dir?.88:.76):0,kneeReady:knees.every(x=>x!==null),confidence:d.appearanceQuality??1,action:cross?'Cross arms':g.duck?'Duck':jump?'Jump':special?'Special power':shoot?'Attack':direction<0?'Back':direction?'Forward':'Stop',timestamp:now};
 }

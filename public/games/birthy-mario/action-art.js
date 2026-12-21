@@ -13,3 +13,14 @@ export function blasterVisualPose({finished=false,crouching=false,air=false,cast
  // freeze characters in a shooting stance for the whole level.
  return finished?'win':crouching?'crouch':air?'jump':casting?'special':walking?'run':firing?'shoot':'idle';
 }
+
+export const actionExtraSlot=(id,pose)=>(id-ACTION_HERO_START)*2+(pose==='crouchRun'?1:0);
+export function actionRobotArt(o,index){
+ if(o.robotKind==='boss'&&o.wall)return {atlas:'reinforcements',slot:index===1||index===3?7:6};
+ if(index>=2||o.robotKind==='mini'||o.robotKind==='scout'){
+  if(o.robotKind==='boss')return {atlas:'reinforcements',slot:index===3?7:6};
+  if(o.robotKind==='scout'&&index<2)return {atlas:'reinforcements',slot:8};
+  return {atlas:'reinforcements',slot:(index%2)*3+(o.flying?1:o.robotKind==='turret'?2:0)};
+ }
+ return {atlas:'original',slot:actionEnemySlot(o.robotKind,index===1)};
+}

@@ -1,7 +1,7 @@
 // View-only zoom: no changes to world coordinates or physics.
 export const COOP_ZOOM=.85;
 export const coopZoomForPlayers=n=>n>=4?.73:n===3?.79:n===2?COOP_ZOOM:1;
-export const CAMERA_ZONES=Object.freeze({solo:Object.freeze([.15,.70]),team:Object.freeze([.15,.85])});
+export const CAMERA_ZONES=Object.freeze({solo:Object.freeze([.20,.50]),team:Object.freeze([.15,.85])});
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 export function coopView(cameraZoom,width,height,ground){
  const zoom=Math.max(.65,Math.min(1,cameraZoom));
